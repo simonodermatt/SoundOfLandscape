@@ -20,7 +20,7 @@ jobs:
           TIMESTAMP=$(date +"%Y-%m-%d_%H-%M-%S")
           FILENAME="soundoflandscape_${TIMESTAMP}.zip"
           echo "BACKUP_FILE=$FILENAME" >> $GITHUB_ENV
-          git archive --format=zip --output="$FILENAME" HEAD
+          git archive --format=zip --output="$FILENAME" HEAD -- . ':(exclude)Daten'
 
       - name: In Supabase Storage hochladen
         run: |
