@@ -47,6 +47,7 @@
     let workletInitPromise = null;
     let usingFallbackEngine = false;
     let usingScriptProcessorEngine = false;
+    let usingWorkerBufferEngine = false;
     let workletProbeDone = false;
     let workletProbePassed = false;
     let wasmFailed = false;
@@ -306,6 +307,419 @@
             try { if (pNode) { pNode.port.onmessage = null; pNode.disconnect(); } } catch (_) {}
             try { if (pCtx && pCtx.state !== 'closed') await pCtx.close(); } catch (_) {}
         }
+    }
+
+    /**
+     * Erzeugt einen Web-Worker + native AudioBufferSourceNode-Streamer-Engine für Chimera-WASM.
+     * Läuft komplett ausserhalb des UI-Main-Threads (kein AudioWorklet, kein ScriptProcessor-Knacksen,
+     * hardwaregenaue Wiedergabezeit auch bei ausgelastetem Edge-Notebook).
+     */
+    function createWorkerBufferChimeraNode(ctx, mod) {
+        if (!ctx || !mod || typeof Worker !== 'function' || typeof Blob !== 'function' ||
+            typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' ||
+            typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function') {
+            return null;
+        }
+
+        const WORKER_RATE = LIGHT_RATE;
+        const CHUNK_SAMPLES = 8192; // 0.256s @ 32kHz
+
+        const workerLines = [
+            '"use strict";',
+            'var CONTROL_KEYS = ["jaw","tbX","tbY","ttX","ttY","ttCurl","root","lipAp","lipProt","lipWidth","labiodental","velum","larynx","epilarynx","ventricular","lateral","dorsum","abduction","closure","breath","f0","vibrato"];',
+            'var KEY_INDEX = {}; for (var ki = 0; ki < CONTROL_KEYS.length; ki++) KEY_INDEX[CONTROL_KEYS[ki]] = ki;',
+            'var ARTIC_KEYS = CONTROL_KEYS.slice(0, 17);',
+            'var SOURCE_KEYS = ["f0","glide","pressure","breathiness","tension","fry","roughness","vibratoDepth","vibratoRate","drift","voiced","brightness"];',
+            'var GESTURE_RECORD = 272, LABEL_CAP = 24, STEP_RECORD = 48, MAX_BEAT_STEPS = 256, MAX_GESTURES = 4000, TELE_HEADER = 16, TELE_LABELS = 100;',
+            'var enc = new TextEncoder(), dec = new TextDecoder();',
+            'var x = null, h = 0, sr = 32000, failed = false, telemetryOn = true, load = 0;',
+            'var activeJobId = 0, fallbackJobId = 0, jobState = null, stepTimer = null;',
+            'function clipUtf8(str) {',
+            '  var b = enc.encode(String(str));',
+            '  if (b.length > LABEL_CAP) {',
+            '    var n = LABEL_CAP;',
+            '    while (n > 0 && (b[n] & 192) === 128) n--;',
+            '    b = b.slice(0, n);',
+            '  }',
+            '  return b;',
+            '}',
+            'function writeGestures(buf, at, gestures) {',
+            '  var n = Math.min(gestures.length, MAX_GESTURES);',
+            '  var dv = new DataView(buf, at, n * GESTURE_RECORD);',
+            '  var bytes = new Uint8Array(buf, at, n * GESTURE_RECORD);',
+            '  for (var i = 0; i < n; i++) {',
+            '    var g = gestures[i], o = i * GESTURE_RECORD;',
+            '    var head = [g.t0, g.t1, g.rampIn, g.rampOut, g.strength, g.speed == null ? NaN : g.speed, g.releaseHold == null ? NaN : g.releaseHold, g.tag == null ? NaN : g.tag];',
+            '    for (var j = 0; j < 8; j++) dv.setFloat64(o + j * 8, head[j], true);',
+            '    for (var k = 0; k < CONTROL_KEYS.length; k++) dv.setFloat64(o + 64 + k * 8, NaN, true);',
+            '    if (g.targets) {',
+            '      var keys = Object.keys(g.targets);',
+            '      for (var t = 0; t < keys.length; t++) {',
+            '        var key = keys[t], val = g.targets[key], idx = KEY_INDEX[key];',
+            '        if (idx !== undefined && val !== undefined) dv.setFloat64(o + 64 + idx * 8, val, true);',
+            '      }',
+            '    }',
+            '    if (g.label === undefined) { bytes[o + 240] = 255; }',
+            '    else { var b = clipUtf8(g.label); bytes[o + 240] = b.length; bytes.set(b, o + 241); }',
+            '  }',
+            '  return n;',
+            '}',
+            'function writeSteps(buf, at, steps) {',
+            '  var n = Math.min(steps.length, MAX_BEAT_STEPS);',
+            '  var dv = new DataView(buf, at, n * STEP_RECORD);',
+            '  var bytes = new Uint8Array(buf, at, n * STEP_RECORD);',
+            '  for (var i = 0; i < n; i++) {',
+            '    var s = steps[i], o = i * STEP_RECORD;',
+            '    if (!s) { bytes[o] = 255; continue; }',
+            '    var b = clipUtf8(s.id); bytes[o] = b.length; bytes.set(b, o + 1);',
+            '    dv.setFloat64(o + 32, s.note == null ? NaN : s.note, true);',
+            '    dv.setFloat64(o + 40, s.accent == null ? NaN : s.accent, true);',
+            '  }',
+            '  return n;',
+            '}',
+            'function valuesArr() { return new Float64Array(x.memory.buffer, x.engine_values(h), 32).fill(NaN); }',
+            'function applySource(values) {',
+            '  var v = valuesArr(), ks = Object.keys(values || {});',
+            '  for (var i = 0; i < ks.length; i++) {',
+            '    var k = ks[i], idx = SOURCE_KEYS.indexOf(k), val = values[k];',
+            '    if (idx >= 0) v[idx] = typeof val === "boolean" ? (val ? 1 : 0) : val;',
+            '  }',
+            '  x.engine_set_source(h);',
+            '}',
+            'function readBody() { return { female: x.engine_body_female(h), child: x.engine_body_child(h) }; }',
+            'function readHumanTelemetry() {',
+            '  var mem = x.memory.buffer, p = x.engine_telemetry(h);',
+            '  var head = new Float64Array(mem, p, TELE_HEADER);',
+            '  var len = TELE_HEADER + head[11] + 3 * (head[12] + head[13]) + 2 * head[14];',
+            '  var block = new Float64Array(mem, p, len);',
+            '  var labels = new Uint8Array(mem, x.engine_tele_labels(h), TELE_LABELS);',
+            '  var phLen = block[0], orLen = block[1], velumPort = block[2], f0 = block[3], voicing = block[4], pLung = block[5], outRms = block[6];',
+            '  var noiseLevel = block[7], noiseNode = block[8], gate = block[9], clock = block[10];',
+            '  var nArtic = block[11], nPh = block[12], nOr = block[13], nScope = block[14], nActive = block[15];',
+            '  var o = TELE_HEADER;',
+            '  var take = function(cnt) { var s = Float32Array.from(block.subarray(o, o + cnt)); o += cnt; return s; };',
+            '  var artic = take(nArtic), phAreas = take(nPh), orAreas = take(nOr), pressureRms = take(nPh + nOr), flow = take(nPh + nOr), glottalArea = take(nScope), glottalFlow = take(nScope);',
+            '  var active = [];',
+            '  for (var i = 0; i < nActive; i++) {',
+            '    var lLen = labels[i * 25];',
+            '    active.push(dec.decode(labels.subarray(i * 25 + 1, i * 25 + 1 + lLen)));',
+            '  }',
+            '  return {',
+            '    type: "telemetry",',
+            '    t: { artic: artic, phAreas: phAreas, orAreas: orAreas, phLen: phLen, orLen: orLen, pressureRms: pressureRms, flow: flow, velumPort: velumPort, glottalArea: glottalArea, glottalFlow: glottalFlow, f0: f0, voicing: voicing, pLung: pLung, outRms: outRms, noiseLevel: noiseLevel, noiseNode: noiseNode, gate: gate, clock: clock, active: active },',
+            '    load: load, body: readBody(), nPh: nPh, nOr: nOr, beatStep: x.engine_beat_step(h)',
+            '  };',
+            '}',
+            'function postReady() {',
+            '  self.postMessage({ type: "ready", sampleRate: sr, body: readBody(), nPh: x.engine_n_ph(h), nOr: x.engine_n_or(h), creature: "human" });',
+            '}',
+            'function pumpChunk() {',
+            '  stepTimer = null;',
+            '  if (failed || !jobState || jobState.jobId !== activeJobId) return;',
+            '  if (jobState.rendered >= jobState.totalSamples) { activeJobId = 0; jobState = null; return; }',
+            '  if (jobState.allowance <= 0) return;',
+            '  jobState.allowance--;',
+            '  var tStart = performance.now();',
+            '  var remaining = jobState.totalSamples - jobState.rendered;',
+            '  var nSamples = Math.min(CHUNK_SAMPLES, remaining);',
+            '  var pcm = new Float32Array(nSamples);',
+            '  var telemetrySnapshots = [];',
+            '  var CHUNK = 128;',
+            '  try {',
+            '    for (var off = 0; off < nSamples; off += CHUNK) {',
+            '      var curSec = (jobState.rendered + off) / sr;',
+            '      while (jobState.cueIdx < jobState.cues.length && jobState.cues[jobState.cueIdx].atSec <= curSec) {',
+            '        applySource(jobState.cues[jobState.cueIdx].values);',
+            '        jobState.cueIdx++;',
+            '      }',
+            '      var len = Math.min(CHUNK, nSamples - off);',
+            '      var p = x.engine_render(h, len);',
+            '      var raw = new Float32Array(x.memory.buffer, p, len);',
+            '      for (var i = 0; i < len; i++) {',
+            '        var s = raw[i];',
+            '        pcm[off + i] = (Number.isFinite(s) && s >= -4 && s <= 4) ? s : 0;',
+            '      }',
+            '      if (telemetryOn && (off === 0 || (off % 2048 === 0))) {',
+            '        telemetrySnapshots.push({ tSec: off / sr, msg: readHumanTelemetry() });',
+            '      }',
+            '    }',
+            '  } catch (err) {',
+            '    failed = true;',
+            '    self.postMessage({ type: "error", message: "engine stopped: " + String(err) });',
+            '    return;',
+            '  }',
+            '  var dt = performance.now() - tStart;',
+            '  var budget = (nSamples / sr) * 1000;',
+            '  load += 0.1 * (dt / budget - load);',
+            '  var t0Sec = jobState.rendered / sr;',
+            '  jobState.rendered += nSamples;',
+            '  var isLast = jobState.rendered >= jobState.totalSamples;',
+            '  var idx = jobState.chunkIdx++;',
+            '  self.postMessage({ type: "chunk", jobId: jobState.jobId, chunkIndex: idx, t0Sec: t0Sec, totalSamples: jobState.totalSamples, pcm: pcm, telemetrySnapshots: telemetrySnapshots, renderMs: dt, isLast: isLast }, [pcm.buffer]);',
+            '  if (!isLast && jobState.allowance > 0) { stepTimer = setTimeout(pumpChunk, 0); }',
+            '}',
+            'self.onmessage = function(ev) {',
+            '  var m = ev.data; if (!m || failed) return;',
+            '  try {',
+            '    if (m.type === "init") {',
+            '      sr = m.sampleRate || 32000;',
+            '      x = new WebAssembly.Instance(m.module, {}).exports;',
+            '      h = x.engine_new(sr);',
+            '      postReady();',
+            '      return;',
+            '    }',
+            '    if (!x) return;',
+            '    switch (m.type) {',
+            '      case "body": x.engine_set_body(h, m.body.female, m.body.child); postReady(); break;',
+            '      case "artic": {',
+            '        var va = valuesArr(), aks = Object.keys(m.values || {});',
+            '        for (var ai = 0; ai < aks.length; ai++) { var ak = aks[ai], aIdx = ARTIC_KEYS.indexOf(ak); if (aIdx >= 0 && typeof m.values[ak] === "number") va[aIdx] = m.values[ak]; }',
+            '        x.engine_set_artic(h, m.tipFree === undefined ? 2 : (m.tipFree ? 1 : 0)); break;',
+            '      }',
+            '      case "source": applySource(m.values); break;',
+            '      case "gate": x.engine_set_gate(h, m.level); break;',
+            '      case "telemetry": telemetryOn = Boolean(m.enabled); break;',
+            '      case "stopSpeech": activeJobId = 0; jobState = null; if (stepTimer) { clearTimeout(stepTimer); stepTimer = null; } x.engine_stop_speech(h); break;',
+            '      case "release": x.engine_release(h, m.tag); break;',
+            '      case "beat": {',
+            '        var bn = m.steps ? writeSteps(x.memory.buffer, x.engine_records(h), m.steps) : 0;',
+            '        x.engine_set_beat(h, m.steps ? 1 : 0, bn, m.bpm == null ? NaN : m.bpm, m.swing == null ? NaN : m.swing, m.playing === undefined ? 2 : (m.playing ? 1 : 0)); break;',
+            '      }',
+            '      case "beatHit": writeSteps(x.memory.buffer, x.engine_records(h), [{ id: m.id, note: m.note, accent: m.accent }]); x.engine_beat_hit(h); break;',
+            '      case "ackChunk": if (jobState && jobState.jobId === m.jobId) { jobState.allowance++; if (!stepTimer) stepTimer = setTimeout(pumpChunk, 0); } break;',
+            '      case "setAllowance": if (jobState && jobState.jobId === m.jobId) { jobState.allowance = Math.max(jobState.allowance, Number(m.allowance) || 12); if (!stepTimer) stepTimer = setTimeout(pumpChunk, 0); } break;',
+            '      case "schedule": {',
+            '        if (stepTimer) { clearTimeout(stepTimer); stepTimer = null; }',
+            '        var gn = writeGestures(x.memory.buffer, x.engine_records(h), m.gestures || []);',
+            '        var off = x.engine_schedule(h, gn, m.lead == null ? 0.03 : m.lead, m.replace ? 1 : 0);',
+            '        var jid = m.id || (++fallbackJobId);',
+            '        activeJobId = jid;',
+            '        var totalSec = Math.max(0.5, (Number(m.end) || 2.0) + 0.35);',
+            '        var cues = Array.isArray(m.vibratoCues) ? m.vibratoCues.slice().sort(function(a, b) { return a.atSec - b.atSec; }) : [];',
+            '        jobState = { jobId: jid, rendered: 0, totalSamples: Math.ceil(totalSec * sr), chunkIdx: 0, allowance: 12, cues: cues, cueIdx: 0 };',
+            '        if (m.segments && m.segments.length) {',
+            '          self.postMessage({ type: "planned", id: jid, t0: off, end: (m.end || 0) + off, segments: m.segments.map(function(s) { return Object.assign({}, s, { t0: s.t0 + off, t1: s.t1 + off }); }) });',
+            '        }',
+            '        pumpChunk();',
+            '        break;',
+            '      }',
+            '    }',
+            '  } catch (err) {',
+            '    failed = true;',
+            '    self.postMessage({ type: "error", message: "engine stopped: " + String(err) });',
+            '  }',
+            '};'
+        ];
+
+        const blob = new Blob([workerLines.join('\n')], { type: 'application/javascript' });
+        const blobUrl = URL.createObjectURL(blob);
+        const worker = new Worker(blobUrl);
+
+        const outGain = ctx.createGain();
+        outGain.gain.value = 1.0;
+
+        let disposed = false;
+        let activeJobId = 0;
+        let playbackStarted = false;
+        let minStartChunks = 2;
+        let bufferedChunks = [];
+        let nextPlayTime = 0;
+        let activeSources = new Set();
+        let teleQueue = [];
+        let teleTimer = null;
+        let startWaiters = new Map();
+
+        const resolveWaiter = (jobId, res) => {
+            if (jobId === null) {
+                startWaiters.forEach(fn => { try { fn(res); } catch (_) {} });
+                startWaiters.clear();
+                return;
+            }
+            const fn = startWaiters.get(jobId);
+            if (fn) {
+                startWaiters.delete(jobId);
+                try { fn(res); } catch (_) {}
+            }
+        };
+
+        const stopTelemetryPump = () => {
+            if (teleTimer) {
+                clearInterval(teleTimer);
+                teleTimer = null;
+            }
+        };
+
+        const startTelemetryPump = () => {
+            stopTelemetryPump();
+            teleTimer = setInterval(() => {
+                if (disposed || !playbackStarted) return;
+                const now = ctx.currentTime;
+                let latest = null;
+                while (teleQueue.length > 0 && teleQueue[0].atCtxTime <= now + 0.025) {
+                    latest = teleQueue.shift();
+                }
+                if (latest && latest.msg && port && typeof port.onmessage === 'function') {
+                    try { port.onmessage({ data: latest.msg }); } catch (_) {}
+                }
+                if (teleQueue.length === 0 && activeSources.size === 0) {
+                    stopTelemetryPump();
+                }
+            }, 45);
+        };
+
+        const stopActivePlayback = () => {
+            activeJobId = 0;
+            playbackStarted = false;
+            bufferedChunks = [];
+            nextPlayTime = 0;
+            teleQueue = [];
+            stopTelemetryPump();
+            activeSources.forEach(src => {
+                try { src.onended = null; } catch (_) {}
+                try { src.stop(); } catch (_) {}
+                try { src.disconnect(); } catch (_) {}
+            });
+            activeSources.clear();
+            resolveWaiter(null, { cancelled: true });
+        };
+
+        const scheduleBufferedChunks = () => {
+            if (disposed || !playbackStarted) return;
+            while (bufferedChunks.length > 0) {
+                const chunk = bufferedChunks.shift();
+                if (!chunk || chunk.jobId !== activeJobId) continue;
+                const buf = ctx.createBuffer(1, chunk.pcm.length, WORKER_RATE);
+                buf.copyToChannel(chunk.pcm, 0);
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                const startAt = Math.max(nextPlayTime, ctx.currentTime + 0.01);
+                src.connect(outGain);
+                src.onended = () => {
+                    activeSources.delete(src);
+                    if (!disposed && activeJobId === chunk.jobId) {
+                        try { worker.postMessage({ type: 'ackChunk', jobId: chunk.jobId }); } catch (_) {}
+                    }
+                    if (chunk.isLast && activeSources.size === 0 && activeJobId === chunk.jobId) {
+                        stopTelemetryPump();
+                    }
+                };
+                activeSources.add(src);
+                src.start(startAt);
+                nextPlayTime = startAt + buf.duration;
+                if (Array.isArray(chunk.telemetrySnapshots)) {
+                    for (let i = 0; i < chunk.telemetrySnapshots.length; i++) {
+                        const s = chunk.telemetrySnapshots[i];
+                        teleQueue.push({ atCtxTime: startAt + s.tSec, msg: s.msg });
+                    }
+                }
+            }
+        };
+
+        const port = {
+            onmessage: null,
+            postMessage(m) {
+                if (disposed || !m) return;
+                if (m.type === 'stopSpeech') {
+                    stopActivePlayback();
+                } else if (m.type === 'schedule') {
+                    stopActivePlayback();
+                    activeJobId = m.id || 1;
+                    minStartChunks = 2;
+                }
+                try { worker.postMessage(m); } catch (_) {}
+            },
+            start() {}
+        };
+
+        worker.onmessage = (ev) => {
+            const msg = ev.data;
+            if (!msg || disposed) return;
+            if (msg.type === 'chunk') {
+                if (msg.jobId !== activeJobId) return;
+                if (msg.chunkIndex === 0) {
+                    const chunkMs = (msg.pcm.length / WORKER_RATE) * 1000;
+                    const renderRatio = Math.max(0.05, (msg.renderMs || 20) / chunkMs);
+                    const totalChunks = Math.max(1, Math.ceil((msg.totalSamples || msg.pcm.length) / CHUNK_SAMPLES));
+                    if (renderRatio < 0.70) {
+                        minStartChunks = Math.min(totalChunks, 2);
+                    } else {
+                        const needed = Math.ceil(totalChunks * (1 - 0.80 / Math.min(3.5, renderRatio * 1.15))) + 2;
+                        minStartChunks = Math.min(totalChunks, Math.max(4, needed));
+                        if (minStartChunks > 8) {
+                            try {
+                                worker.postMessage({
+                                    type: 'setAllowance',
+                                    jobId: activeJobId,
+                                    allowance: minStartChunks + 4
+                                });
+                            } catch (_) {}
+                        }
+                    }
+                }
+                bufferedChunks.push(msg);
+                if (!playbackStarted && (bufferedChunks.length >= minStartChunks || msg.isLast)) {
+                    playbackStarted = true;
+                    if (ctx.state === 'suspended') {
+                        try { void ctx.resume(); } catch (_) {}
+                    }
+                    nextPlayTime = Math.max(ctx.currentTime + 0.045, 0.045);
+                    resolveWaiter(activeJobId, { cancelled: false });
+                    startTelemetryPump();
+                }
+                if (playbackStarted) {
+                    scheduleBufferedChunks();
+                }
+                return;
+            }
+            if (port && typeof port.onmessage === 'function') {
+                try { port.onmessage({ data: msg }); } catch (_) {}
+            }
+        };
+
+        worker.onerror = (err) => {
+            if (disposed) return;
+            const message = err && err.message ? err.message : 'Worker Fehler';
+            resolveWaiter(null, { cancelled: true, error: message });
+            if (port && typeof port.onmessage === 'function') {
+                try { port.onmessage({ data: { type: 'error', message } }); } catch (_) {}
+            }
+        };
+
+        // WASM im Worker sofort initialisieren
+        worker.postMessage({ type: 'init', module: mod, sampleRate: WORKER_RATE });
+
+        return {
+            port,
+            onprocessorerror: null,
+            connect(dest) { return outGain.connect(dest); },
+            disconnect() {
+                stopActivePlayback();
+                try { outGain.disconnect(); } catch (_) {}
+            },
+            waitStart(jobId, timeoutMs = 6000) {
+                if (playbackStarted && activeJobId === jobId) {
+                    return Promise.resolve({ cancelled: false });
+                }
+                return new Promise((resolve) => {
+                    const tmr = setTimeout(() => {
+                        startWaiters.delete(jobId);
+                        resolve({ cancelled: false, timedOut: true });
+                    }, timeoutMs);
+                    startWaiters.set(jobId, (res) => {
+                        clearTimeout(tmr);
+                        resolve(res);
+                    });
+                });
+            },
+            _dispose() {
+                disposed = true;
+                stopActivePlayback();
+                try { outGain.disconnect(); } catch (_) {}
+                try { worker.terminate(); } catch (_) {}
+                try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+                port.onmessage = null;
+            }
+        };
     }
 
     /**
@@ -640,6 +1054,7 @@
             currentSampleRate = ctx.sampleRate || FULL_RATE;
             usingFallbackEngine = true;
             usingScriptProcessorEngine = false;
+            usingWorkerBufferEngine = false;
             workletReady = true;
             await Promise.race([
                 resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
@@ -661,6 +1076,7 @@
 
         let node = null;
         let usedScriptProc = false;
+        let usedWorkerBuffer = false;
 
         if (root.isSecureContext && ctx.audioWorklet && !skipWorkletOnEdge) {
             const probeOk = await probeWorkletOnIsolatedContext(AudioCtx);
@@ -674,14 +1090,26 @@
                         processorOptions: { module: wasmModule }
                     });
                 } catch (err) {
-                    console.warn('[Chimera] AudioWorklet init fehlgeschlagen, versuche ScriptProcessor:', err && err.message ? err.message : err);
+                    console.warn('[Chimera] AudioWorklet init fehlgeschlagen, versuche Worker-Buffer:', err && err.message ? err.message : err);
                     node = null;
                 }
             } else {
-                console.warn('[Chimera] AudioWorklet-Probe blockiert -> hoste echte Chimera-WASM via ScriptProcessor.');
+                console.warn('[Chimera] AudioWorklet-Probe blockiert -> hoste echte Chimera-WASM im Web-Worker.');
             }
         } else if (skipWorkletOnEdge) {
-            console.info('[Chimera] Microsoft Edge erkannt: hoste echte Chimera-WASM-Stimme via WebAudio ScriptProcessor.');
+            console.info('[Chimera] Microsoft Edge erkannt: hoste echte Chimera-WASM-Stimme im Web-Worker (AudioBuffer).');
+        }
+
+        if (!node) {
+            try {
+                node = createWorkerBufferChimeraNode(ctx, wasmModule);
+                if (node) {
+                    usedWorkerBuffer = true;
+                }
+            } catch (err) {
+                console.warn('[Chimera] Worker-Buffer init fehlgeschlagen, versuche ScriptProcessor:', err && err.message ? err.message : err);
+                node = null;
+            }
         }
 
         if (!node) {
@@ -697,7 +1125,7 @@
         }
 
         if (!node) {
-            lastErrorMessage = 'Weder AudioWorklet noch ScriptProcessor verfügbar – nutze WebAudio-Vokal-Fallback.';
+            lastErrorMessage = 'Weder AudioWorklet, Worker noch ScriptProcessor verfügbar – nutze WebAudio-Vokal-Fallback.';
             console.warn('[Chimera]', lastErrorMessage);
             if (!usesSharedAudioCtx && ctx !== audioCtx) {
                 try { await ctx.close(); } catch (_) {}
@@ -706,6 +1134,7 @@
             currentSampleRate = ctx.sampleRate || FULL_RATE;
             usingFallbackEngine = true;
             usingScriptProcessorEngine = false;
+            usingWorkerBufferEngine = false;
             workletReady = true;
             await Promise.race([
                 resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
@@ -734,12 +1163,13 @@
         audioCtx = ctx;
         workletNode = node;
         masterGain = gain;
-        currentSampleRate = ctx.sampleRate || FULL_RATE;
+        currentSampleRate = usedWorkerBuffer ? LIGHT_RATE : (ctx.sampleRate || FULL_RATE);
         builtAtMs = loadAtMs = performance.now();
         slowLoad = 0;
         workletReady = false;
         usingFallbackEngine = false;
         usingScriptProcessorEngine = usedScriptProc;
+        usingWorkerBufferEngine = usedWorkerBuffer;
 
         if (oldCtx) {
             try { void oldCtx.close(); } catch (_) {}
@@ -749,6 +1179,8 @@
             lastErrorMessage = 'AudioWorklet processorerror';
             console.error('[Chimera Processor Error -> Fallback aktiviert]', err);
             usingFallbackEngine = true;
+            usingScriptProcessorEngine = false;
+            usingWorkerBufferEngine = false;
             workletReady = true;
         };
 
@@ -789,6 +1221,7 @@
             try { node.disconnect(); } catch (_) {}
             workletNode = null;
             usingScriptProcessorEngine = false;
+            usingWorkerBufferEngine = false;
             usingFallbackEngine = true;
             workletReady = true;
         }
@@ -816,7 +1249,7 @@
         if (now - builtAtMs >= WARM_UP_MS && !rebuilding) {
             const clampedLoad = Math.min(1.5, msg.load || 0);
             slowLoad += ((clampedLoad - slowLoad) * dt) / 2.0;
-            if (slowLoad > OVERLOAD_THRESHOLD && currentSampleRate > LIGHT_RATE && !triedLighterRate && !usingScriptProcessorEngine && !usesSharedAudioCtx) {
+            if (slowLoad > OVERLOAD_THRESHOLD && currentSampleRate > LIGHT_RATE && !triedLighterRate && !usingScriptProcessorEngine && !usingWorkerBufferEngine && !usesSharedAudioCtx) {
                 void rebuildLighter();
             }
         }
@@ -954,6 +1387,7 @@
             workletNode = null;
         }
         usingScriptProcessorEngine = false;
+        usingWorkerBufferEngine = false;
         if (masterGain) {
             try { masterGain.disconnect(); } catch (_) {}
             masterGain = null;
@@ -967,44 +1401,42 @@
         workletReady = false;
     }
 
-    /**
-     * Plant ausdrucksstarkes Vibrato-Jodel auf längeren Haltetönen (>= 0.45s) über das AudioWorklet.
-     */
-    function scheduleVibratoYodelTimers(port, notesList, bpm, jumpInt = 0.7) {
-        if (!port || !Array.isArray(notesList)) return;
+    function computeVibratoCues(notesList, bpm, jumpInt = 0.7) {
+        if (!Array.isArray(notesList)) return [];
         const beatSec = 60 / bpm;
         let tCursor = 0.03;
         const peakVibDepth = Math.round(72 + Math.max(0, Math.min(1, jumpInt)) * 38); // 72..110 cents
         const peakVibRate = 6.2;
+        const cues = [];
 
         notesList.forEach((step) => {
             const noteDur = (step.beats || 0.5) * beatSec;
             const tStart = tCursor;
             tCursor += noteDur;
-
             if (noteDur >= 0.45) {
-                const startTimer = setTimeout(() => {
-                    if (!isPlayingState) return;
-                    try {
-                        port.postMessage({ type: 'source', values: { vibratoDepth: 26, vibratoRate: 5.2 } });
-                    } catch (_) {}
-                }, tStart * 1000);
-                const vibOnTimer = setTimeout(() => {
-                    if (!isPlayingState) return;
-                    try {
-                        port.postMessage({ type: 'source', values: { vibratoDepth: peakVibDepth, vibratoRate: peakVibRate } });
-                    } catch (_) {}
-                }, (tStart + 0.14) * 1000);
-                activeUiTimers.push(startTimer, vibOnTimer);
+                cues.push({ atSec: tStart, values: { vibratoDepth: 26, vibratoRate: 5.2 } });
+                cues.push({ atSec: tStart + 0.14, values: { vibratoDepth: peakVibDepth, vibratoRate: peakVibRate } });
             } else {
-                const flatTimer = setTimeout(() => {
-                    if (!isPlayingState) return;
-                    try {
-                        port.postMessage({ type: 'source', values: { vibratoDepth: 22, vibratoRate: 5.0 } });
-                    } catch (_) {}
-                }, tStart * 1000);
-                activeUiTimers.push(flatTimer);
+                cues.push({ atSec: tStart, values: { vibratoDepth: 22, vibratoRate: 5.0 } });
             }
+        });
+        return cues;
+    }
+
+    /**
+     * Plant ausdrucksstarkes Vibrato-Jodel auf längeren Haltetönen (>= 0.45s) über das AudioWorklet.
+     */
+    function scheduleVibratoYodelTimers(port, notesList, bpm, jumpInt = 0.7) {
+        if (!port || !Array.isArray(notesList)) return;
+        const cues = computeVibratoCues(notesList, bpm, jumpInt);
+        cues.forEach((cue) => {
+            const timer = setTimeout(() => {
+                if (!isPlayingState) return;
+                try {
+                    port.postMessage({ type: 'source', values: cue.values });
+                } catch (_) {}
+            }, cue.atSec * 1000);
+            activeUiTimers.push(timer);
         });
     }
 
@@ -2002,6 +2434,7 @@
                 peakRmsSincePlay = 0;
                 const startTeleCount = telemetryCount;
                 const id = ++speakIdCounter;
+                const vibratoCues = computeVibratoCues(activeNotes, effectiveBpm, jumpInt);
                 workletNode.port.postMessage({
                     type: 'schedule',
                     gestures: plan.gestures,
@@ -2009,15 +2442,23 @@
                     end: plan.end,
                     id,
                     replace: true,
-                    lead: 0.03
+                    lead: 0.03,
+                    vibratoCues
                 });
-                scheduleVibratoYodelTimers(workletNode.port, activeNotes, effectiveBpm, jumpInt);
+                if (usingWorkerBufferEngine && typeof workletNode.waitStart === 'function') {
+                    const waitRes = await workletNode.waitStart(id, 8000);
+                    if (!isPlayingState || (waitRes && waitRes.cancelled)) {
+                        return { plan: plan || { end: plan.end }, durationSec: plan.end };
+                    }
+                } else {
+                    scheduleVibratoYodelTimers(workletNode.port, activeNotes, effectiveBpm, jumpInt);
+                }
                 durationSec = plan.end;
 
                 // Silent-Node-Schutz (z.B. blockierter Audio-Thread ohne Console-Error):
-                // Nur wenn nach 650 ms kein einziges Telemetry-Paket mit hörbarem Pegel ankam,
+                // Nur wenn nach Delay kein Telemetry-Paket mit hörbarem Pegel ankam,
                 // auf den WebAudio-Vokal-Fallback wechseln.
-                const guardDelayMs = usingScriptProcessorEngine ? 650 : 450;
+                const guardDelayMs = usingWorkerBufferEngine ? 900 : (usingScriptProcessorEngine ? 650 : 450);
                 const silentGuardTimer = setTimeout(() => {
                     if (!isPlayingState || usingFallbackEngine) return;
                     const hasAudio = telemetryCount > startTeleCount && (
@@ -2092,7 +2533,9 @@
             sampleRate: currentSampleRate,
             voiceCharacter: currentVoiceMorph,
             engineMode: usingFallbackEngine ? 'web-audio-fallback' : 'chimera-wasm',
-            engineDriver: usingFallbackEngine ? 'fallback' : (usingScriptProcessorEngine ? 'scriptprocessor' : 'worklet'),
+            engineDriver: usingFallbackEngine
+                ? 'fallback'
+                : (usingWorkerBufferEngine ? 'worker-buffer' : (usingScriptProcessorEngine ? 'scriptprocessor' : 'worklet')),
             lastError: lastErrorMessage,
             lastTelemetry
         };
