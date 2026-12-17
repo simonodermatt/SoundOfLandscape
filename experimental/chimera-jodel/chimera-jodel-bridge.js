@@ -326,14 +326,26 @@
             ? ctx.resume().catch(() => {})
             : Promise.resolve();
 
-        if (!root.isSecureContext || !ctx.audioWorklet) {
+        const ua = (root.navigator && root.navigator.userAgent) ? String(root.navigator.userAgent) : '';
+        const isEdgeBrowser = /\bEdg(?:A|iOS)?\//.test(ua);
+        let forceWorkletOnEdge = false;
+        try {
+            const sp = root.location && root.location.search ? new URLSearchParams(root.location.search) : null;
+            forceWorkletOnEdge = (sp && sp.get('chimeraWorklet') === '1')
+                || (root.localStorage && root.localStorage.getItem('chimera_engine') === 'wasm');
+        } catch (_) {}
+        const skipWorkletOnEdge = isEdgeBrowser && !forceWorkletOnEdge;
+
+        if (!root.isSecureContext || !ctx.audioWorklet || skipWorkletOnEdge) {
             audioCtx = ctx;
             currentSampleRate = ctx.sampleRate || FULL_RATE;
             usingFallbackEngine = true;
             workletReady = true;
-            lastErrorMessage = !root.isSecureContext
-                ? 'Unsicherer HTTP-Kontext (AudioWorklet deaktiviert) – nutze WebAudio-Vokal-Fallback.'
-                : 'AudioWorklet nicht verfügbar – nutze WebAudio-Vokal-Fallback.';
+            lastErrorMessage = skipWorkletOnEdge
+                ? 'Microsoft Edge erkannt: WebAudio-Vokal-Engine aktiv (AudioWorklet-Schutz).'
+                : (!root.isSecureContext
+                    ? 'Unsicherer HTTP-Kontext (AudioWorklet deaktiviert) – nutze WebAudio-Vokal-Fallback.'
+                    : 'AudioWorklet nicht verfügbar – nutze WebAudio-Vokal-Fallback.');
             console.warn('[Chimera]', lastErrorMessage);
             await Promise.race([
                 resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
