@@ -1674,8 +1674,8 @@ window.playJodelVinyl = async function() {
     }
 
     if (typeof window.unlockAudioSynchronously === 'function') {
-        const actx = window.unlockAudioSynchronously();
-        console.log('[Audio] State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
+        const actx = window.unlockAudioSynchronously(0.7);
+        console.log('[Audio] Chimera Vinyl State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
     }
     if (typeof window.stopAllAudio === 'function') {
         window.stopAllAudio();

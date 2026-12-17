@@ -204,7 +204,10 @@
      * Fällt bei restriktiven Edge-/GPO-Umgebungen sauber auf den Web-Audio-Formant-Fallback zurück.
      */
     async function buildAudioWorklet(requestedRate) {
-        const AudioCtx = checkEnvironment();
+        const AudioCtx = root.AudioContext || root.webkitAudioContext;
+        if (!AudioCtx) {
+            throw new Error("Web Audio API wird von diesem Browser nicht unterstützt.");
+        }
         const ctx = (!usesSharedAudioCtx && requestedRate && (!audioCtx || audioCtx.sampleRate !== requestedRate))
             ? (() => {
                 try { return new AudioCtx({ latencyHint: 'interactive', sampleRate: requestedRate }); }
@@ -215,6 +218,23 @@
         const resumePromise = ctx.state === 'suspended'
             ? ctx.resume().catch(() => {})
             : Promise.resolve();
+
+        if (!root.isSecureContext || !ctx.audioWorklet) {
+            audioCtx = ctx;
+            currentSampleRate = ctx.sampleRate || FULL_RATE;
+            usingFallbackEngine = true;
+            workletReady = true;
+            lastErrorMessage = !root.isSecureContext
+                ? 'Unsicherer HTTP-Kontext (AudioWorklet deaktiviert) – nutze WebAudio-Vokal-Fallback.'
+                : 'AudioWorklet nicht verfügbar – nutze WebAudio-Vokal-Fallback.';
+            console.warn('[Chimera]', lastErrorMessage);
+            await Promise.race([
+                resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
+                new Promise(r => setTimeout(r, 1200))
+            ]);
+            setVoiceCharacter(currentVoiceMorph);
+            return;
+        }
 
         const wasmOk = await ensureWasmCompiled();
         if (!wasmOk || !wasmModule) {
@@ -257,7 +277,7 @@
         }
 
         const gain = ctx.createGain();
-        gain.gain.value = 0.85;
+        gain.gain.value = 1.65;
         node.connect(gain);
         gain.connect((usesSharedAudioCtx && root.masterCompressor) ? root.masterCompressor : ctx.destination);
 
@@ -605,7 +625,7 @@
         let cur = 0;
         let firstSet = false;
         let totalDur = 0;
-        const basePeakAmp = Math.min(0.45, 0.34 * gainScale);
+        const basePeakAmp = Math.min(0.75, 0.58 * gainScale);
 
         notesList.forEach((step) => {
             const noteDur = step.beats * beatSec;
@@ -1363,6 +1383,9 @@
         const effectiveBpm = (chimeraSeq.bpm || 138) * Math.max(0.25, Math.min(3.0, Number(options.speedMultiplier) || 1.0));
         const jumpInt = chimeraSeq.jumpIntensity !== undefined ? chimeraSeq.jumpIntensity : 0.7;
         const ctx = audioCtx || getOrCreateAudioContext(null);
+        if (ctx && ctx.state === 'suspended') {
+            try { await ctx.resume(); } catch (_) {}
+        }
         const gainPerVoice = Math.min(0.45, 0.78 / Math.sqrt(voicesSpec.length));
 
         // Ein gemeinsamer Startzeitpunkt für alle Stimmen => 0 ms Überlagerungs-/Echo-Versatz

@@ -527,12 +527,30 @@ window.playJodelPanoAudio = async function(panoId) {
     }
 
     const actx = window.unlockAudioSynchronously(
-        window.activeSynth && window.activeSynth[panoId] ? window.activeSynth[panoId].volume : undefined
+        window.activeSynth && window.activeSynth[panoId]
+            ? Math.max(0.45, parseFloat(window.activeSynth[panoId].volume) || 0.45)
+            : 0.7
     );
-    console.log('[Audio] State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
+    console.log('[Audio] Chimera Pano State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
 
     let sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
     if (!sequence || sequence.engine !== 'chimera') {
+        if (!window.panoDataCache[panoId] && window.panoramenDaten) {
+            const panoObj = window.panoramenDaten.find(p => String(p.id) === String(panoId));
+            const rawUrl = panoObj && (panoObj.arrayUrl || panoObj.array_url);
+            if (rawUrl) {
+                try {
+                    if (typeof rawUrl === 'string' && (rawUrl.trim().startsWith('{') || rawUrl.trim().startsWith('['))) {
+                        window.panoDataCache[panoId] = JSON.parse(rawUrl);
+                    } else if (typeof rawUrl === 'object') {
+                        window.panoDataCache[panoId] = rawUrl;
+                    } else {
+                        const r = await fetch(rawUrl);
+                        if (r.ok) window.panoDataCache[panoId] = await r.json();
+                    }
+                } catch (e) { console.warn('[Chimera] Contour fetch fallback error:', e); }
+            }
+        }
         if (window.panoDataCache && window.panoDataCache[panoId] && typeof window.jodelComposePano === 'function') {
             await window.jodelComposePano(panoId);
             sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
