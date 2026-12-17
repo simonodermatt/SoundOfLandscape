@@ -11,7 +11,30 @@ window.initMIDI = function() {
         navigator.requestMIDIAccess().then(onMIDISuccess, onMIDIFailure);
     } else {
         alert("Web MIDI API wird von deinem Browser nicht unterstützt.");
-        if (btn) btn.innerText = "[ MIDI K.O. II ]";
+        if (btn) btn.innerText = "[ CONNECT MIDI ]";
+    }
+};
+
+function updateMidiTelemetry(active) {
+    const el = document.getElementById('telemetry-midi');
+    if (!el) return;
+    if (active) {
+        el.innerText = 'MIDI: ACTIVE';
+        el.classList.remove('text-text-dim');
+        el.classList.add('text-secondary');
+    } else {
+        el.innerText = 'MIDI: OFF';
+        el.classList.remove('text-secondary');
+        el.classList.add('text-text-dim');
+    }
+}
+
+window.invalidateVinylJodelSequence = function() {
+    window.vinylJodelSequence = null;
+    const btn = document.getElementById('btn-jodel-compose');
+    if (btn) {
+        btn.style.background = '';
+        btn.style.color = '';
     }
 };
 
@@ -24,11 +47,15 @@ function onMIDISuccess(midiAccess) {
         btn.style.color = "#1a1a1a";
     }
 
+    updateMidiTelemetry(true);
     populateMIDIDropdowns();
 
     // Listen for connection changes
     midiAccess.onstatechange = function(e) {
         populateMIDIDropdowns();
+        const hasDevices = (midiAccess.inputs && midiAccess.inputs.size > 0) ||
+                           (midiAccess.outputs && midiAccess.outputs.size > 0);
+        updateMidiTelemetry(hasDevices || (e && e.port && e.port.state === 'connected'));
     };
 }
 
@@ -36,7 +63,8 @@ function onMIDIFailure(msg) {
     console.error("Failed to get MIDI access - " + msg);
     alert("Fehler beim Zugriff auf MIDI-Geräte: " + msg);
     let btn = document.getElementById('btn-init-midi');
-    if (btn) btn.innerText = "[ MIDI K.O. II ]";
+    if (btn) btn.innerText = "[ CONNECT MIDI ]";
+    updateMidiTelemetry(false);
 }
 
 function populateMIDIDropdowns() {
@@ -141,8 +169,8 @@ function onMIDIMessage(event) {
         return;
     }
 
-    // CC Messages (Status 0xB)
-    if (status === 11) {
+    // CC Messages (Status 0xB0 / 11)
+    if (((type & 0xF0) === 0xB0 || status === 11) && data.length >= 3) {
         let ccNumber = data[1];
         let ccValue = data[2]; // 0-127
 
@@ -161,13 +189,8 @@ function onMIDIMessage(event) {
             if (ttVal) {
                 ttVal.innerText = mappedVal.toFixed(1);
             }
-            if (window.vinylAiSequence) {
-                window.vinylAiSequence = null;
-                let btn = document.getElementById('btn-ai-compose');
-                if (btn) {
-                    btn.style.background = '';
-                    btn.style.color = '';
-                }
+            if (window.vinylJodelSequence) {
+                window.invalidateVinylJodelSequence();
             }
         }
     }

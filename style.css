@@ -1,652 +1,260 @@
-/* Grundgerüst & Globales Box-Sizing (verhindert Scrollbalken) */
-* { box-sizing: border-box; }
-/* Verhindert den lästigen globalen Scrollbalken der Webseite */
+/* SoundOfLandscape - Teenage Engineering (OP-1 / K.O. II) Hardware Rack Stylesheet */
+
+* {
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
 html, body {
     margin: 0;
     padding: 0;
     width: 100%;
-    height: 100%;
-    overflow: hidden; 
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: #1a1a1a;
-}
-#map-container {
-    width: 100vw;
-    height: 100vh;
-    padding: 10px;
-    box-sizing: border-box;
-    position: relative;
-}
-@media (min-width: 768px) {
-    #map-container {
-        padding: 20px;
-    }
-}
-#map { 
-    height: 100%; 
-    width: 100%; 
-    position: relative;
-    border: 4px solid #000;
-    border-radius: 0;
-    box-sizing: border-box;
-    background: #e5e0d8; /* Beige fallback */
+    min-height: 100dvh;
+    overflow-x: hidden;
+    background-color: #131313;
+    color: #E5E2E1;
+    font-family: 'Space Mono', monospace;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
 }
 
-/* Teenage Engineering Style Map Filter */
-.leaflet-tile-pane {
-    filter: grayscale(1) contrast(1.2);
-    mix-blend-mode: multiply;
+/* Custom Hardware Scrollbars */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: #111111;
+}
+::-webkit-scrollbar-thumb {
+    background: #353535;
+    border: 1px solid #111111;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #ff6600;
+}
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
 }
 
-/* Teenage Engineering Style Orange Map Markers */
-.leaflet-marker-icon:not(.marker-cluster) {
-    filter: hue-rotate(180deg) saturate(2);
+/* Safe area helpers */
+.pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
 }
 
-/* Map Label Overlay */
-#map-label {
-    position: absolute;
-    bottom: 25px;
-    left: 25px;
-    z-index: 1000;
-    font-family: 'Space Mono', 'Courier New', Courier, monospace;
-    color: #e5e0d8; /* Beige */
-    font-size: 14px;
-    font-weight: bold;
-    letter-spacing: 2px;
-    pointer-events: none;
-    text-shadow: 1px 1px 2px #000;
-}
-
-/* Kompaktes Dark-Menu oben rechts */
+/* -----------------------------------------
+   HEADER & NAVIGATION SHELL
+------------------------------------------ */
 #ui-menu {
-    position: absolute; top: 10px; right: 10px; z-index: 1000;
-    background: rgba(30, 30, 30, 0.9); padding: 6px 12px;
-    border-radius: 6px; border: 1px solid #444; box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-    display: flex; gap: 8px; align-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
 }
 
-/* Logo im Menü oben rechts */
 .menu-logo-link {
     display: inline-flex;
     align-items: center;
     text-decoration: none;
     line-height: 0;
+    flex-shrink: 0;
 }
+
 .menu-logo-img {
-    height: 22px;
-    width: 22px;
+    height: 30px;
+    width: 30px;
     border-radius: 4px;
     object-fit: contain;
-    border: 1px solid #444;
-    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-    vertical-align: middle;
+    border: 1px solid #333333;
+    background: #111111;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
+
 .menu-logo-link:hover .menu-logo-img {
-    border-color: #FF6600;
+    border-color: #ff6600;
     box-shadow: 0 0 8px rgba(255, 102, 0, 0.45);
-    transform: scale(1.08);
+    transform: scale(1.05);
 }
 
-/* Admin Lock Button unten rechts */
-#admin-lock-btn {
-    position: fixed;
-    bottom: 58px;
-    right: 28px;
-    z-index: 1001;
-    width: 36px;
-    height: 36px;
-    background: rgba(26, 26, 26, 0.85);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid #444;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #999;
-    cursor: pointer;
-    text-decoration: none;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-@media (max-width: 767px) {
-    #admin-lock-btn {
-        bottom: 46px;
-        right: 16px;
-    }
-}
-#admin-lock-btn svg {
-    width: 17px;
-    height: 17px;
-    transition: transform 0.2s ease, stroke 0.2s ease, color 0.2s ease;
-}
-#admin-lock-btn:hover {
-    background: #1e1e1e;
-    color: #FF6600;
-    border-color: #FF6600;
-    box-shadow: 0 0 16px rgba(255, 102, 0, 0.5);
-    transform: translateY(-2px) scale(1.06);
-}
-#admin-lock-btn:active {
-    transform: translateY(0) scale(0.96);
-}
-
-#btn-vinyl-mode {
-    background: #2a2a2a;
-    color: #fff;
-    border: 1px solid #444;
-    border-radius: 4px;
-    padding: 4px 8px;
-    font-size: 11px;
-    cursor: pointer;
+#ui-menu select {
+    background: #111111;
+    color: #8bd5ff;
+    border: 1px solid #333333;
+    border-radius: 2px;
+    padding: 3px 6px;
+    font-size: 10px;
+    font-family: 'Space Mono', monospace;
     text-transform: uppercase;
-}
-#btn-vinyl-mode:hover {
-    background: #444;
-}
-
-#vinyl-menu {
-    position: absolute;
-    top: 50px;
-    right: 10px;
-    z-index: 1000;
-    background: #1e1e1e;
-    padding: 10px;
-    border-radius: 6px;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.5);
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    font-size: 12px;
-    border: 1px solid #333;
-    width: fit-content;
-    max-width: calc(100vw - 20px);
-    max-height: calc(100vh - 65px);
-    overflow-y: auto;
-    box-sizing: border-box;
+    outline: none;
+    cursor: pointer;
 }
 
-#vinyl-presets-list {
-    width: 100%;
+#ui-menu select:focus,
+#ui-menu select:hover {
+    border-color: #ff6600;
 }
 
-.vinyl-top-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+#admin-lock-btn {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 100%;
+    width: 30px;
+    height: 30px;
+    background: #1E1E1E;
+    border: 1px solid #333333;
+    border-radius: 2px;
+    color: #888888;
+    text-decoration: none;
+    flex-shrink: 0;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
-.vinyl-top-row .fader-box {
-    height: 150px !important;
-    min-width: 36px;
+#admin-lock-btn:hover {
+    background: #111111;
+    color: #ff6600;
+    border-color: #ff6600;
 }
 
-#vinyl-canvas-container {
-    width: 150px;
-    height: 150px;
-    flex: 0 0 150px;
-    aspect-ratio: 1/1;
-    background: #111;
-    border-radius: 50%;
-    border: 1px solid #333;
-    overflow: hidden;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    position: relative;
-    box-shadow: 0 0 10px rgba(0,0,0,0.8);
+#admin-lock-btn svg {
+    width: 15px;
+    height: 15px;
 }
 
-.vinyl-side-params {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 145px;
-    flex: 1;
+/* Tab Active States (Desktop + Mobile) */
+#desktop-nav [data-tab-target].is-active {
+    background-color: #ff6600;
+    color: #111111;
+    border-color: #ff6600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
-#vinyl-canvas {
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
+#mobile-nav [data-tab-target].is-active {
+    color: #ff6600;
+    background-color: #111111;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.85);
 }
 
-#vinyl-controls {
-    display: flex;
-    gap: 4px;
-    width: 100%;
-    justify-content: center;
+#mobile-nav [data-tab-target].is-active .nav-led {
+    background-color: #ff6600;
+    box-shadow: 0 0 8px rgba(255, 102, 0, 0.8);
 }
-
-#vinyl-controls .icon-btn {
-    flex: 1;
-    width: auto;
-    min-width: 34px;
-    height: 44px;
-    font-size: 20px;
-    padding: 0 4px;
-}
-
-.icon-btn svg {
-    width: 22px;
-    height: 22px;
-    display: block;
-    pointer-events: none;
-}
-#ui-menu label { font-size: 11px; color: #bbb; margin: 0; text-transform: uppercase; }
-#ui-menu select { 
-    background: #111; color: #00BFFF; border: 1px solid #555; 
-    border-radius: 4px; padding: 2px 6px; font-size: 11px; outline: none; cursor: pointer;
-}
-.menu-divider { width: 1px; height: 16px; background: #555; margin: 0 4px; }
 
 /* -----------------------------------------
-   DARK SYNTH POP-UP
+   CARTOGRAPHY & LEAFLET TE THEME
 ------------------------------------------ */
-.leaflet-popup-content-wrapper { background: #1a1a1a; color: #ddd; border-radius: 8px; padding: 0; }
-.leaflet-popup-tip { background: #1a1a1a; }
-.leaflet-popup-content { margin: 15px; width: 480px !important; }
-
-/* Verhindert horizontales Scrollen strikt */
-.popup-content { 
-    text-align: center; 
-    overflow: hidden; /* Zwingt den Popup-Scrollbalken weg */
-    width: 100%; 
+#map-container {
+    width: 100%;
+    position: relative;
+    box-sizing: border-box;
+    background: #111111;
+    z-index: 1;
+    isolation: isolate;
 }
-.popup-content h3 { margin: 0; color: #fff; font-size: 16px; letter-spacing: 0.5px; }
 
-/* Header & Save Icon */
-.popup-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.save-btn { background: none; border: none; color: #FFD700; font-size: 18px; cursor: pointer; transition: transform 0.2s; padding: 0; }
-.save-btn:hover { transform: scale(1.2); }
-
-/* Bild Container */
-.bild-container { position: relative; width: 100%; margin-bottom: 15px; cursor: zoom-in; border: 1px solid #333; border-radius: 4px; overflow: hidden; background: #000; }
-.popup-img { width: 100%; display: block; filter: contrast(1.1) brightness(0.9); }
-.punktOverlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
-
-/* Die Dropdown-Reihe */
-.dropdown-row { display: flex; gap: 10px; margin-bottom: 15px; text-align: left; width: 100%; }
-.dropdown-box {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    margin: 0;
-}
-.dropdown-box label { display: none; }
-.dropdown-box select { 
+#map {
     width: 100%;
     height: 100%;
-    background: #1a1a1a;
-    color: #e5e0d8;
-    border: none;
-    border-bottom: 1px solid #333;
-    border-radius: 0;
-    padding: 0 10px;
-    font-size: 11px;
-    outline: none;
-    font-family: monospace;
-    text-transform: uppercase;
-    cursor: pointer;
-    box-sizing: border-box;
-    appearance: none;
-    -webkit-appearance: none;
-    -moz-appearance: none;
-}
-.dropdown-box:last-child select {
-    border-bottom: none;
-}
-.dropdown-box select:hover {
-    background: #2a2a2a;
-}
-
-/* Vertical Faders Grid (Teenage Engineering Style) */
-.synth-grid { 
-    display: grid;
-    grid-template-columns: repeat(12, 40px); justify-content: start;
-    gap: 0;
-    background: #e5e0d8;
-    padding: 0;
-    border: 1px solid #1a1a1a;
-    border-radius: 0;
-    margin-bottom: 0px;
-    width: fit-content;
-}
-
-.synth-grid-spacer {
-    width: 20px;
-    border-right: 1px solid #1a1a1a;
-    box-sizing: border-box;
-}
-
-.fader-box {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    border-right: 1px solid #1a1a1a;
-    height: 140px;
+    min-height: 380px;
     position: relative;
-    box-sizing: border-box;
-    padding: 15px 0;
+    border: 2px solid #000000;
+    border-radius: 0;
     background: #e5e0d8;
-}
-.fader-box:last-child {
-    border-right: none;
+    z-index: 1;
 }
 
-.fader-icon-container {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    width: 20px;
-    height: 20px;
-    margin-bottom: 30px;
-    color: #1a1a1a;
+@media (min-width: 1024px) {
+    #map {
+        min-height: 520px;
+    }
 }
 
-
-
-
-
-.fader-container {
-    position: relative;
-    height: 100%;
-    width: 15px;
-    display: flex;
-    justify-content: center;
+/* Teenage Engineering Monochrome Map Filter */
+.leaflet-tile-pane {
+    filter: grayscale(1) contrast(1.22);
+    mix-blend-mode: multiply;
 }
 
-/* Base style reset for the range input */
-.te-fader {
-    appearance: none;
-    -webkit-appearance: none;
-    background: transparent;
-    width: 100px; /* Length of the slider */
-    height: 15px; /* Width of the thumb area */
+/* Teenage Engineering Orange Map Markers */
+.leaflet-marker-icon:not(.marker-cluster):not(.relief-marker-start):not(.relief-marker-end) {
+    filter: hue-rotate(180deg) saturate(2);
+}
+
+/* TE Hardware Cluster Styling */
+.marker-cluster-small,
+.marker-cluster-medium,
+.marker-cluster-large {
+    background-color: rgba(255, 102, 0, 0.28) !important;
+    border-radius: 9999px;
+}
+
+.marker-cluster-small div,
+.marker-cluster-medium div,
+.marker-cluster-large div {
+    background-color: #ff6600 !important;
+    color: #111111 !important;
+    font-family: 'Space Mono', monospace !important;
+    font-weight: 700 !important;
+    font-size: 11px !important;
+    box-shadow: 1px 1px 0 #000000;
+}
+
+.marker-cluster-medium div {
+    background-color: #e9c400 !important;
+}
+
+.marker-cluster-large div {
+    background-color: #8bd5ff !important;
+}
+
+.leaflet-control-attribution {
+    background: rgba(17, 17, 17, 0.8) !important;
+    color: #888888 !important;
+    font-family: 'Space Mono', monospace !important;
+    font-size: 9px !important;
+}
+
+.leaflet-control-attribution a {
+    color: #8bd5ff !important;
+}
+
+/* Map Label Overlay */
+#map-label {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%) rotate(-90deg);
-    margin: 0;
-    outline: none;
-    cursor: ns-resize;
-}
-
-/* Track styling */
-.te-fader::-webkit-slider-runnable-track {
-    width: 100%;
-    height: 2px;
-    cursor: ns-resize;
-    background: #1a1a1a;
-    border: none;
-}
-.te-fader::-moz-range-track {
-    width: 100%;
-    height: 2px;
-    cursor: ns-resize;
-    background: #1a1a1a;
-    border: none;
-}
-
-/* Thumb styling */
-.te-fader::-webkit-slider-thumb {
-    height: 15px;
-    width: 8px;
-    border-radius: 0;
-    background: #1a1a1a;
-    cursor: ns-resize;
-    -webkit-appearance: none;
-    margin-top: -6px; /* (Track height - Thumb height)/2 */
-    box-shadow: 2px 2px 0px rgba(0,0,0,0.5);
-}
-.te-fader::-moz-range-thumb {
-    height: 15px;
-    width: 8px;
-    border-radius: 0;
-    background: #1a1a1a;
-    cursor: ns-resize;
-    border: none;
-    box-shadow: 2px 2px 0px rgba(0,0,0,0.5);
-}
-
-.te-fader:active::-webkit-slider-thumb {
-    background: #FF6600;
-}
-.te-fader:active::-moz-range-thumb {
-    background: #FF6600;
-}
-
-/* Buttons */
-button.play-btn { 
-    padding: 12px; cursor: pointer; background: #FFD700; color: #111; 
-    border: none; border-radius: 4px; font-weight: bold; width: 100%;
-    font-size: 14px; text-transform: uppercase; transition: 0.2s; margin-bottom: 15px;
-}
-button.play-btn:hover { background: #fff; box-shadow: 0 0 10px rgba(255, 215, 0, 0.5); }
-
-/* Preset Bereich */
-/* Die neue, immer offene Preset-Liste mit Scrollbalken für max 5 Einträge */
-.preset-list-container {
-    max-height: 120px; /* Etwas kompakter für ca. 3-4 sichtbare Einträge */
-    overflow-y: auto;
-    border: 1px solid #444;
-    border-radius: 4px;
-    margin-top: 8px;
-    background: rgba(0, 0, 0, 0.2);
-}
-.presets-section { background: #222; border: 1px solid #333; border-radius: 6px; padding: 10px; text-align: left; width: 100%; }
-.preset-header { cursor: pointer; color: #00BFFF; font-size: 12px; font-weight: bold; text-transform: uppercase; user-select: none; }
-.preset-header:hover { color: #fff; }
-.preset-item { display: flex; align-items: center; justify-content: space-between; background: #1a1a1a; padding: 6px; border-radius: 4px; margin-top: 6px; border: 1px solid #333; }
-.preset-info { flex: 1; margin-left: 8px; font-size: 11px; }
-.preset-info strong { color: #fff; display: block; }
-.preset-info span { color: #777; font-size: 9px; }
-.preset-cb { cursor: pointer; }
-.del-btn { background: none; border: none; cursor: pointer; font-size: 14px; opacity: 0.7; padding: 0; }
-.del-btn:hover { opacity: 1; color: red; }
-.multi-play-btn { background: #00BFFF !important; color: #111 !important; margin-top: 10px !important; margin-bottom: 0 !important; font-size: 12px !important;}
-.multi-play-btn:hover { background: #fff !important; box-shadow: 0 0 10px rgba(0, 191, 255, 0.8) !important; }
-/* Optional: Damit das Popup selbst nicht aus dem Bildschirm ragt */
-.leaflet-popup-content-wrapper {
-    background: #1a1a1a; 
-    color: #ddd; 
-    border-radius: 8px; 
-    padding: 0;
-    overflow: hidden; /* Auch hier Scrollen strikt verbieten */
-}
-
-/* Vollbild Modus */
-#lightbox { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.95); z-index: 9999; justify-content: center; align-items: center; cursor: zoom-out; }
-#lightbox img { max-width: 95vw; max-height: 95vh; border-radius: 4px; box-shadow: 0 4px 30px rgba(0,0,0,0.8); }
-
-/* Neue Icon-Button-Reihe (Teenage Engineering Style) */
-.action-btn-row {
-    display: flex;
-    justify-content: flex-start;
-    gap: 0;
-    margin-bottom: 15px;
-    width: 100%;
-}
-
-.icon-btn {
-    width: 80px; /* 2 x 40px faders */
-    height: 60px;
-    background: #e5e0d8;
-    border: 1px solid #1a1a1a;
-    border-radius: 0;
-    color: #1a1a1a;
-    font-size: 32px;
-    line-height: 1;
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 2px 2px 0px #1a1a1a;
-    transition: none; /* No transition for a hard click feel */
-}
-
-/* Remove filter since we'll use black monochrome unicode text instead of colorful emojis */
-
-.icon-btn:hover {
-    background: #FF6600; /* Bright signal color for active/hover */
-    color: #1a1a1a;
-}
-
-.icon-btn:active, .icon-btn.active {
-    transform: translateY(2px) translateX(2px);
-    box-shadow: 0px 0px 0px #1a1a1a;
-    background: #FF6600;
-}
-
-/* Teenage Engineering Style Tooltip */
-.te-tooltip-container {
-    position: relative;
-    cursor: pointer;
-}
-
-.te-tooltip {
-    visibility: hidden;
-    background-color: #1a1a1a;
-    color: #ffffff;
-    text-align: center;
-    padding: 4px 8px;
-    position: absolute;
-    z-index: 1000;
-    bottom: 105%;
-    left: 50%;
-    transform: translateX(-50%);
-    opacity: 0;
-    transition: opacity 0.2s, visibility 0.2s;
-    font-family: 'Space Mono', 'Courier New', Courier, monospace;
+    bottom: 12px;
+    right: 12px;
+    z-index: 400;
+    font-family: 'Space Mono', monospace;
+    color: #E5E0D8;
+    background: rgba(17, 17, 17, 0.88);
+    border: 1px solid #333333;
+    padding: 3px 8px;
     font-size: 10px;
-    font-weight: bold;
-    text-transform: uppercase;
-    white-space: nowrap;
-    border: none;
-    border-radius: 0;
-    box-shadow: 2px 2px 0px rgba(0,0,0,0.5);
+    font-weight: 700;
+    letter-spacing: 0.1em;
     pointer-events: none;
-}
-
-.te-tooltip::after {
-    content: "";
-    position: absolute;
-    top: 100%;
-    left: 50%;
-    margin-left: -4px;
-    border-width: 4px;
-    border-style: solid;
-    border-color: #1a1a1a transparent transparent transparent;
-}
-
-.te-tooltip-container:hover .te-tooltip {
-    visibility: visible;
-    opacity: 1;
-}
-
-/* Ensure padding on mobile/touch */
-
-
-.synth-layout-container {
-    display: flex;
-    flex-direction: row;
-    gap: 0; flex-wrap: nowrap;
-    margin-bottom: 15px;
-    align-items: flex-start;
-}
-.synth-layout-left {
-    flex: 0 0 auto;
-}
-.synth-layout-right {
-    width: 200px;
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    height: 140px;
-    border: 1px solid #1a1a1a;
-    border-left: none; /* links dockt es direkt an synth-grid an */
-    box-sizing: border-box;
-}
-/* View Toggle Container */
-.view-toggle-container {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    margin-bottom: 10px;
-    margin-top: -10px;
-    padding-right: 5px;
-}
-.te-switch-label {
-    font-family: 'Space Mono', 'Courier New', Courier, monospace;
-    font-size: 10px;
-    font-weight: bold;
     text-transform: uppercase;
-    color: #e5e0d8;
-    margin-left: 8px;
-}
-/* TE Style Switch */
-.te-switch {
-    position: relative;
-    display: inline-block;
-    width: 34px;
-    height: 18px;
-}
-.te-switch input {
-    opacity: 0;
-    width: 0;
-    height: 0;
-}
-.te-slider {
-    position: absolute;
-    cursor: pointer;
-    top: 0; left: 0; right: 0; bottom: 0;
-    background-color: #1a1a1a;
-    transition: .0s; /* Hard snap */
-    border: 1px solid #e5e0d8;
-}
-.te-slider:before {
-    position: absolute;
-    content: "";
-    height: 12px;
-    width: 12px;
-    left: 2px;
-    bottom: 2px;
-    background-color: #e5e0d8;
-    transition: .0s; /* Hard snap */
-}
-input:checked + .te-slider {
-    background-color: #FF6600;
-    border-color: #FF6600;
-}
-input:checked + .te-slider:before {
-    transform: translateX(16px);
-    background-color: #1a1a1a;
-}
-.bild-container.raster-mode {
-    background-color: #e5e0d8;
-    background-image: linear-gradient(#1a1a1a 1px, transparent 1px), linear-gradient(90deg, #1a1a1a 1px, transparent 1px);
-    background-size: 20px 20px;
-    background-position: center center;
 }
 
 /* Fullscreen Map Overlay for Images/Raster */
 #map-overlay-fullscreen {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 1050; /* Above the map, below the menu */
-    background: #1a1a1a;
-    border: 4px solid #000;
-    box-sizing: border-box;
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 2000;
+    background: #131313;
+    border: 2px solid #000000;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -655,21 +263,22 @@ input:checked + .te-slider:before {
 
 #map-overlay-close {
     position: absolute;
-    top: 15px;
-    right: 15px;
-    background: #ff4d4d;
-    color: white;
-    border: none;
-    border-radius: 50%;
-    width: 42px;
-    height: 42px;
-    font-size: 22px;
-    font-weight: bold;
+    top: 12px;
+    right: 12px;
+    background: #FF4D4D;
+    color: #111111;
+    border: 1px solid #000000;
+    border-radius: 2px;
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+    font-weight: 700;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 1060;
+    box-shadow: 2px 2px 0 #000000;
 }
 
 #map-overlay-content {
@@ -688,67 +297,832 @@ input:checked + .te-slider:before {
     border: none;
     border-radius: 0;
 }
+
 #map-overlay-content .popup-img {
     max-height: 100%;
 }
 
-.bild-container.raster-mode {
-    min-height: 200px; /* fallback */
-    aspect-ratio: 16/9; /* general pano ratio fallback */
+/* Fullscreen Lightbox */
+#lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0, 0, 0, 0.94);
+    z-index: 9999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+    padding: 16px;
 }
-#map-overlay-content .bild-container.raster-mode {
-    aspect-ratio: unset; /* let it stretch in fullscreen */
+
+#lightbox img {
+    max-width: 95vw;
+    max-height: 92vh;
+    border: 2px solid #333333;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.85);
 }
 
 /* Relief Scanner Styles */
 .relief-marker-start {
-    background-color: #FF6600 !important;
-    border: 2px solid #1a1a1a !important;
+    background-color: #ff6600 !important;
+    border: 2px solid #111111 !important;
     border-radius: 0 !important;
-    box-shadow: 2px 2px 0px #1a1a1a;
+    box-shadow: 2px 2px 0 #111111;
     width: 24px !important;
     height: 24px !important;
     display: flex;
     align-items: center;
     justify-content: center;
 }
+
 .relief-marker-start::after {
     content: "A";
-    color: #1a1a1a;
-    font-family: monospace;
-    font-weight: bold;
-    font-size: 14px;
+    color: #111111;
+    font-family: 'Space Mono', monospace;
+    font-weight: 700;
+    font-size: 13px;
 }
 
 .relief-marker-end {
-    background-color: #00BFFF !important;
-    border: 2px solid #1a1a1a !important;
+    background-color: #8bd5ff !important;
+    border: 2px solid #111111 !important;
     border-radius: 0 !important;
-    box-shadow: 2px 2px 0px #1a1a1a;
+    box-shadow: 2px 2px 0 #111111;
     width: 24px !important;
     height: 24px !important;
     display: flex;
     align-items: center;
     justify-content: center;
 }
+
 .relief-marker-end::after {
     content: "B";
-    color: #1a1a1a;
-    font-family: monospace;
-    font-weight: bold;
-    font-size: 14px;
+    color: #111111;
+    font-family: 'Space Mono', monospace;
+    font-weight: 700;
+    font-size: 13px;
 }
 
-.cursor-crosshair {
-    cursor: crosshair !important;
-}
+.cursor-crosshair,
 .cursor-crosshair * {
     cursor: crosshair !important;
 }
 
 .relief-polyline {
-    stroke: #FF6600;
+    stroke: #ff6600;
     stroke-width: 4;
     stroke-linecap: square;
-    filter: drop-shadow(0px 0px 0px rgba(0,0,0,0)); /* TE style: no shadow */
+}
+
+/* -----------------------------------------
+   VINYL GROOVE SCANNER (#vinyl-menu inside #view-rec)
+------------------------------------------ */
+#vinyl-menu {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    width: 100%;
+    font-size: 12px;
+}
+
+.vinyl-top-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: stretch;
+    justify-content: center;
+    width: 100%;
+}
+
+.vinyl-top-row .fader-box {
+    height: 170px !important;
+    min-width: 44px;
+}
+
+#vinyl-canvas-container {
+    width: 184px;
+    height: 184px;
+    flex: 0 0 184px;
+    aspect-ratio: 1 / 1;
+    background: #111111;
+    border-radius: 50%;
+    border: 2px solid #333333;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.9), 0 4px 16px rgba(0, 0, 0, 0.6);
+}
+
+@media (min-width: 768px) {
+    #vinyl-canvas-container {
+        width: 200px;
+        height: 200px;
+        flex: 0 0 200px;
+    }
+}
+
+#vinyl-canvas {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+}
+
+.vinyl-side-params {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 210px;
+    flex: 1;
+}
+
+#vinyl-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+}
+
+@media (min-width: 768px) {
+    #vinyl-controls {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+#vinyl-controls .icon-btn {
+    width: 100%;
+    min-width: 0;
+    height: 58px;
+    font-size: 18px;
+    padding: 6px 4px;
+    gap: 4px;
+}
+
+#vinyl-presets-list {
+    width: 100%;
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* -----------------------------------------
+   TE SYNTHESIZER RACK & HORIZON SCANNER
+------------------------------------------ */
+.leaflet-popup-content-wrapper {
+    background: #1E1E1E;
+    color: #E5E2E1;
+    border-radius: 2px;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #333333;
+}
+.leaflet-popup-tip {
+    background: #1E1E1E;
+}
+.leaflet-popup-content {
+    margin: 12px;
+    width: 480px !important;
+}
+
+.popup-content {
+    text-align: left;
+    overflow: visible;
+    width: 100%;
+}
+
+.popup-content h3 {
+    margin: 0;
+    color: #E5E0D8;
+    font-size: 16px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.popup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.save-btn {
+    background: none;
+    border: none;
+    color: #e9c400;
+    font-size: 18px;
+    cursor: pointer;
+    padding: 0;
+}
+
+/* Image / Raster / Anatomy Container */
+.bild-container {
+    position: relative;
+    width: 100%;
+    margin-bottom: 12px;
+    cursor: zoom-in;
+    border: 2px solid #111111;
+    border-radius: 2px;
+    overflow: hidden;
+    background: #111111;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    max-height: 360px;
+}
+
+.bild-container.raster-mode {
+    background-color: #E5E0D8;
+    background-image:
+        linear-gradient(#1a1a1a 1px, transparent 1px),
+        linear-gradient(90deg, #1a1a1a 1px, transparent 1px);
+    background-size: 20px 20px;
+    background-position: center center;
+    min-height: 220px;
+    aspect-ratio: 16 / 9;
+}
+
+#map-overlay-content .bild-container.raster-mode {
+    aspect-ratio: unset;
+}
+
+.popup-img {
+    width: 100%;
+    height: auto;
+    max-height: 360px;
+    object-fit: contain;
+    display: block;
+    filter: contrast(1.08) brightness(0.94);
+}
+
+.punktOverlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+
+.anatomyOverlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 4;
+    background: #09090b;
+    pointer-events: none;
+}
+
+/* View Toggle & TE Switch */
+.view-toggle-container {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding: 6px 10px;
+    background: #111111;
+    border: 1px solid #333333;
+}
+
+.te-switch-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #E5E0D8;
+    margin-left: 6px;
+}
+
+.te-switch {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 18px;
+}
+
+.te-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.te-slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background-color: #1a1a1a;
+    border: 1px solid #E5E0D8;
+}
+
+.te-slider:before {
+    position: absolute;
+    content: "";
+    height: 12px;
+    width: 12px;
+    left: 2px;
+    bottom: 2px;
+    background-color: #E5E0D8;
+}
+
+input:checked + .te-slider {
+    background-color: #ff6600;
+    border-color: #ff6600;
+}
+
+input:checked + .te-slider:before {
+    transform: translateX(16px);
+    background-color: #111111;
+}
+
+/* Synth Layout (Responsive for Mobile + Desktop) */
+.synth-layout-container {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 14px;
+    align-items: stretch;
+    width: 100%;
+}
+
+.synth-layout-left {
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+@media (max-width: 900px) {
+    .synth-layout-left {
+        padding-top: 34px;
+    }
+}
+
+.synth-layout-right {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid #111111;
+    background: #111111;
+}
+
+@media (min-width: 900px) {
+    .synth-layout-container {
+        flex-direction: row;
+        gap: 0;
+        align-items: flex-start;
+    }
+    .synth-layout-left {
+        flex: 0 0 auto;
+        width: auto;
+        overflow-x: visible;
+        padding-bottom: 0;
+    }
+    .synth-layout-right {
+        flex: 1;
+        min-width: 190px;
+        display: flex;
+        flex-direction: column;
+        height: 140px;
+        border: 1px solid #111111;
+        border-left: none;
+    }
+}
+
+.dropdown-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+    text-align: left;
+    width: 100%;
+}
+
+.dropdown-box {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    margin: 0;
+    position: relative;
+}
+
+.dropdown-box label {
+    display: none;
+}
+
+.dropdown-box select {
+    width: 100%;
+    height: 100%;
+    min-height: 38px;
+    background-color: #1a1a1a;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%23888888' d='M1 3l4 4 4-4z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    color: #E5E0D8;
+    border: none;
+    border-right: 1px solid #333333;
+    border-bottom: 1px solid #333333;
+    border-radius: 0;
+    padding: 0 24px 0 10px;
+    font-size: 11px;
+    outline: none;
+    font-family: 'Space Mono', monospace;
+    text-transform: uppercase;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+}
+
+.dropdown-box:last-child select {
+    border-right: none;
+    border-bottom: none;
+}
+
+.dropdown-box select:hover {
+    background-color: #2a2a2a;
+    color: #ff6600;
+}
+
+/* Vertical Faders Grid (Teenage Engineering Putty-Chalk Style) */
+.synth-grid {
+    display: grid;
+    grid-template-columns: repeat(12, 40px);
+    justify-content: start;
+    gap: 0;
+    background: #E5E0D8;
+    padding: 0;
+    border: 1px solid #111111;
+    width: fit-content;
+}
+
+.synth-grid-spacer {
+    width: 20px;
+    border-right: 1px solid #111111;
+    background: #d6d0c6;
+}
+
+.fader-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-right: 1px solid #111111;
+    height: 140px;
+    position: relative;
+    padding: 15px 0;
+    background: #E5E0D8;
+}
+
+.fader-box:last-child {
+    border-right: none;
+}
+
+.fader-icon-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 20px;
+    height: 20px;
+    margin-bottom: 30px;
+    color: #111111;
+}
+
+.fader-container {
+    position: relative;
+    height: 100%;
+    width: 15px;
+    display: flex;
+    justify-content: center;
+}
+
+/* Vertical TE Fader Range Input */
+.te-fader {
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    width: 100px;
+    height: 15px;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-90deg);
+    margin: 0;
+    outline: none;
+    cursor: ns-resize;
+}
+
+.te-fader::-webkit-slider-runnable-track {
+    width: 100%;
+    height: 2px;
+    cursor: ns-resize;
+    background: #111111;
+    border: none;
+}
+
+.te-fader::-moz-range-track {
+    width: 100%;
+    height: 2px;
+    cursor: ns-resize;
+    background: #111111;
+    border: none;
+}
+
+.te-fader::-webkit-slider-thumb {
+    height: 15px;
+    width: 8px;
+    border-radius: 0;
+    background: #111111;
+    cursor: ns-resize;
+    -webkit-appearance: none;
+    margin-top: -6px;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
+}
+
+.te-fader::-moz-range-thumb {
+    height: 15px;
+    width: 8px;
+    border-radius: 0;
+    background: #111111;
+    cursor: ns-resize;
+    border: none;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
+}
+
+.te-fader:active::-webkit-slider-thumb {
+    background: #ff6600;
+}
+
+.te-fader:active::-moz-range-thumb {
+    background: #ff6600;
+}
+
+/* Tactile TE Keypad Buttons */
+.action-btn-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 12px;
+    width: 100%;
+}
+
+@media (min-width: 640px) {
+    .action-btn-row {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+.icon-btn {
+    width: 100%;
+    min-width: 52px;
+    height: 54px;
+    background: #E5E0D8;
+    border: 1px solid #111111;
+    border-radius: 0;
+    color: #111111;
+    font-family: 'Space Mono', monospace;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 2px 2px 0 #0e0e0e;
+    transition: none;
+}
+
+.icon-btn svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+    pointer-events: none;
+}
+
+.icon-btn:hover {
+    background: #ff6600;
+    color: #111111;
+}
+
+.icon-btn:active,
+.icon-btn.active {
+    transform: translateY(2px) translateX(2px);
+    box-shadow: 0 0 0 #0e0e0e;
+    background: #ff6600;
+    color: #111111;
+}
+
+/* TE Tooltip */
+.te-tooltip-container {
+    position: relative;
+    cursor: pointer;
+}
+
+.te-tooltip {
+    visibility: hidden;
+    background-color: #111111;
+    color: #E5E0D8;
+    text-align: center;
+    padding: 4px 8px;
+    position: absolute;
+    z-index: 1000;
+    bottom: 105%;
+    left: 50%;
+    transform: translateX(-50%);
+    opacity: 0;
+    transition: opacity 0.15s, visibility 0.15s;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    white-space: nowrap;
+    border: 1px solid #333333;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.7);
+    pointer-events: none;
+}
+
+.te-tooltip::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -4px;
+    border-width: 4px;
+    border-style: solid;
+    border-color: #111111 transparent transparent transparent;
+}
+
+.te-tooltip-container:hover .te-tooltip {
+    visibility: visible;
+    opacity: 1;
+}
+
+/* Presets Section inside Synth Rack */
+.presets-section {
+    background: #141414;
+    border: 1px solid #333333;
+    border-radius: 2px;
+    padding: 12px;
+    text-align: left;
+    width: 100%;
+}
+
+.preset-header {
+    cursor: pointer;
+    color: #8bd5ff;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    user-select: none;
+}
+
+.preset-header:hover {
+    color: #E5E0D8;
+}
+
+.preset-list-container {
+    max-height: 180px;
+    overflow-y: auto;
+    border: 1px solid #2a2a2a;
+    margin-top: 8px;
+    background: #111111;
+    padding: 4px;
+}
+
+.preset-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #1E1E1E;
+    padding: 8px;
+    margin-bottom: 4px;
+    border: 1px solid #333333;
+}
+
+.preset-item:last-child {
+    margin-bottom: 0;
+}
+
+.preset-info {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    margin-left: 8px;
+    font-size: 11px;
+}
+
+.preset-info strong,
+.preset-info span,
+.preset-name,
+.preset-meta {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.preset-info strong {
+    color: #E5E0D8;
+}
+
+.preset-info span {
+    color: #888888;
+    font-size: 10px;
+}
+
+.preset-cb {
+    cursor: pointer;
+    accent-color: #ff6600;
+    flex-shrink: 0;
+}
+
+.del-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    opacity: 0.75;
+    padding: 2px 6px;
+    color: #E5E0D8;
+    flex-shrink: 0;
+}
+
+.chimera-voice-bar {
+    flex-wrap: wrap;
+}
+
+.del-btn:hover {
+    opacity: 1;
+    color: #FF4D4D;
+}
+
+button.play-btn {
+    padding: 10px 14px;
+    cursor: pointer;
+    background: #e9c400;
+    color: #111111;
+    border: 1px solid #111111;
+    font-family: 'Space Mono', monospace;
+    font-weight: 700;
+    width: 100%;
+    font-size: 12px;
+    text-transform: uppercase;
+    box-shadow: 2px 2px 0 #0e0e0e;
+}
+
+button.play-btn:hover {
+    background: #ff6600;
+}
+
+.multi-play-btn {
+    background: #8bd5ff !important;
+    color: #111111 !important;
+    margin-top: 8px !important;
+    margin-bottom: 0 !important;
+    font-size: 11px !important;
+}
+
+/* Host container for Synth view (#pano-synth-host) */
+#pano-synth-host .popup-content {
+    background: #1E1E1E;
+    border: 1px solid #333333;
+    padding: 16px;
+    box-shadow: 4px 4px 0 #0e0e0e;
+}
+
+/* Quick Rack Range Slider */
+.te-horiz-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    background: #2a2a2a;
+    outline: none;
+    cursor: pointer;
+}
+
+.te-horiz-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 20px;
+    background: #ff6600;
+    border: 1px solid #111111;
+    box-shadow: 2px 2px 0 #000000;
+    cursor: pointer;
+}
+
+.te-horiz-range::-moz-range-thumb {
+    width: 16px;
+    height: 20px;
+    background: #ff6600;
+    border: 1px solid #111111;
+    border-radius: 0;
+    box-shadow: 2px 2px 0 #000000;
+    cursor: pointer;
 }

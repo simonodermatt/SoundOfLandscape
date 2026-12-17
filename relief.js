@@ -34,6 +34,18 @@ let reliefMapClickListener = null;
 window.startReliefScan = function() {
     console.log("Starting Relief Scan...");
 
+    // Ensure GPS map view is visible before placing A->B markers
+    if (typeof window.switchAppTab === 'function') {
+        window.switchAppTab('gps');
+    }
+
+    setTimeout(() => {
+        const mc = document.getElementById('map-container');
+        if (mc && typeof mc.scrollIntoView === 'function') {
+            mc.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }, 80);
+
     // Clear previous state
     window.cancelReliefScan(true);
 
@@ -259,7 +271,8 @@ window.confirmReliefLine = function() {
             });
 
             // Clean up state
-            document.getElementById('relief-overlay-menu').style.display = 'none';
+            const overlayMenuEl = document.getElementById('relief-overlay-menu');
+            if (overlayMenuEl) overlayMenuEl.style.display = 'none';
             window.reliefState = 0;
 
             // Create a fake panorama preset object
@@ -281,19 +294,22 @@ window.confirmReliefLine = function() {
             }
             window.panoDataCache[fakePano.id] = fakePano;
 
-            // Initialize activeSynth for the fake pano
+            // Initialize activeSynth for the fake pano with all 13 fader defaults
             if (!window.activeSynth) window.activeSynth = {};
             window.activeSynth[fakePano.id] = {
                 mode: 'chord',
                 scale: 'lydian',
                 wave: 'sine',
-                peaks: 1,
-                valleys: 1,
-                spacing: 1,
-                attack: 0.1,
-                release: 0.5,
-                volume: 0.5,
-                echo: 0,
+                peaks: 4,
+                valleys: 2,
+                spacing: 25,
+                gridLines: 5,
+                range: 100,
+                duration: 5.0,
+                attack: 0.2,
+                release: 0.8,
+                volume: 0.4,
+                echo: 0.2,
                 sensibilitaet: 1,
                 mutation: 1.0,
                 oktaven: 4,
@@ -301,10 +317,18 @@ window.confirmReliefLine = function() {
             };
 
 
-            // We set it as the active pano and open modal
-            // Need to make sure openPanoModal works with this
-            // We use a custom flag 'is_relief' to draw oscilloscope instead of image
+            // We set it as the active pano and open in #view-synth
             window.activePanoId = fakePano.id;
+
+            // Clean up A/B markers and polyline now that the profile is captured
+            if (reliefStartMarker && window.map) { try { window.map.removeLayer(reliefStartMarker); } catch (_) {} }
+            if (reliefEndMarker && window.map) { try { window.map.removeLayer(reliefEndMarker); } catch (_) {} }
+            if (reliefLine && window.map) { try { window.map.removeLayer(reliefLine); } catch (_) {} }
+            reliefStart = null;
+            reliefEnd = null;
+            reliefStartMarker = null;
+            reliefEndMarker = null;
+            reliefLine = null;
 
             if (window.openPanoModal) {
                  window.openPanoModal(fakePano);
@@ -324,7 +348,10 @@ window.confirmReliefLine = function() {
 document.addEventListener("DOMContentLoaded", function() {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     const scanBtn = document.getElementById('btn-relief-scan');
-    if(scanBtn && t.btn_relief_scan) {
-        scanBtn.innerText = t.btn_relief_scan;
+    if (scanBtn && t.btn_relief_scan) {
+        const labelEl = scanBtn.querySelector('.btn-label');
+        if (labelEl) {
+            labelEl.innerText = t.btn_relief_scan;
+        }
     }
 });
