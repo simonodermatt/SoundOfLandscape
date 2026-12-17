@@ -321,8 +321,8 @@
             return null;
         }
 
-        const WORKER_RATE = LIGHT_RATE;
-        const CHUNK_SAMPLES = 8192; // 0.256s @ 32kHz
+        const WORKER_RATE = 24000;
+        const CHUNK_SAMPLES = 4096; // ~0.171s @ 24kHz für schnelles Chunk-Feedback
 
         const workerLines = [
             '"use strict";',
@@ -330,9 +330,9 @@
             'var KEY_INDEX = {}; for (var ki = 0; ki < CONTROL_KEYS.length; ki++) KEY_INDEX[CONTROL_KEYS[ki]] = ki;',
             'var ARTIC_KEYS = CONTROL_KEYS.slice(0, 17);',
             'var SOURCE_KEYS = ["f0","glide","pressure","breathiness","tension","fry","roughness","vibratoDepth","vibratoRate","drift","voiced","brightness"];',
-            'var GESTURE_RECORD = 272, LABEL_CAP = 24, STEP_RECORD = 48, MAX_BEAT_STEPS = 256, MAX_GESTURES = 4000, TELE_HEADER = 16, TELE_LABELS = 100, CHUNK_SAMPLES = 8192;',
+            'var GESTURE_RECORD = 272, LABEL_CAP = 24, STEP_RECORD = 48, MAX_BEAT_STEPS = 256, MAX_GESTURES = 4000, TELE_HEADER = 16, TELE_LABELS = 100, CHUNK_SAMPLES = 4096;',
             'var enc = new TextEncoder(), dec = new TextDecoder();',
-            'var x = null, h = 0, sr = 32000, failed = false, telemetryOn = true, load = 0;',
+            'var x = null, h = 0, sr = 24000, failed = false, telemetryOn = true, load = 0;',
             'var activeJobId = 0, fallbackJobId = 0, jobState = null, stepTimer = null;',
             'function clipUtf8(str) {',
             '  var b = enc.encode(String(str));',
@@ -439,7 +439,7 @@
             '        var s = raw[i];',
             '        pcm[off + i] = (Number.isFinite(s) && s >= -4 && s <= 4) ? s : 0;',
             '      }',
-            '      if (telemetryOn && (off === 0 || (off % 2048 === 0))) {',
+            '      if (telemetryOn && off === 0) {',
             '        telemetrySnapshots.push({ tSec: off / sr, msg: readHumanTelemetry() });',
             '      }',
             '    }',
@@ -462,9 +462,9 @@
             '  var m = ev.data; if (!m || failed) return;',
             '  try {',
             '    if (m.type === "init") {',
-            '      sr = m.sampleRate || 32000;',
+            '      sr = m.sampleRate || 24000;',
             '      x = new WebAssembly.Instance(m.module, {}).exports;',
-            '      h = x.engine_new(sr);',
+            '      try { h = x.engine_new(sr); } catch (_) { sr = 32000; h = x.engine_new(sr); }',
             '      postReady();',
             '      return;',
             '    }',
@@ -519,9 +519,11 @@
         outGain.gain.value = 1.0;
 
         let disposed = false;
+        let activeSampleRate = WORKER_RATE;
         let activeJobId = 0;
         let playbackStarted = false;
         let minStartChunks = 2;
+        let totalJobChunks = 1;
         let bufferedChunks = [];
         let nextPlayTime = 0;
         let activeSources = new Set();
@@ -531,14 +533,23 @@
 
         const resolveWaiter = (jobId, res) => {
             if (jobId === null) {
-                startWaiters.forEach(fn => { try { fn(res); } catch (_) {} });
+                startWaiters.forEach(entry => {
+                    try { if (entry && entry.resolve) entry.resolve(res); } catch (_) {}
+                });
                 startWaiters.clear();
                 return;
             }
-            const fn = startWaiters.get(jobId);
-            if (fn) {
+            const entry = startWaiters.get(jobId);
+            if (entry) {
                 startWaiters.delete(jobId);
-                try { fn(res); } catch (_) {}
+                try { entry.resolve(res); } catch (_) {}
+            }
+        };
+
+        const touchWaiter = (jobId) => {
+            const entry = startWaiters.get(jobId);
+            if (entry && typeof entry.resetTimer === 'function') {
+                entry.resetTimer();
             }
         };
 
@@ -588,8 +599,12 @@
             while (bufferedChunks.length > 0) {
                 const chunk = bufferedChunks.shift();
                 if (!chunk || chunk.jobId !== activeJobId) continue;
-                const buf = ctx.createBuffer(1, chunk.pcm.length, WORKER_RATE);
-                buf.copyToChannel(chunk.pcm, 0);
+                const buf = ctx.createBuffer(1, chunk.pcm.length, activeSampleRate);
+                if (typeof buf.copyToChannel === 'function') {
+                    buf.copyToChannel(chunk.pcm, 0);
+                } else {
+                    buf.getChannelData(0).set(chunk.pcm);
+                }
                 const src = ctx.createBufferSource();
                 src.buffer = buf;
                 const startAt = Math.max(nextPlayTime, ctx.currentTime + 0.01);
@@ -634,17 +649,30 @@
         worker.onmessage = (ev) => {
             const msg = ev.data;
             if (!msg || disposed) return;
+            if (msg.type === 'ready' && msg.sampleRate) {
+                activeSampleRate = msg.sampleRate;
+                currentSampleRate = msg.sampleRate;
+            }
             if (msg.type === 'chunk') {
                 if (msg.jobId !== activeJobId) return;
+                touchWaiter(activeJobId);
+                let chunkPeak = 0;
+                for (let pi = 0; pi < msg.pcm.length; pi += 16) {
+                    const av = Math.abs(msg.pcm[pi]);
+                    if (av > chunkPeak) chunkPeak = av;
+                }
+                if (chunkPeak > peakRmsSincePlay) peakRmsSincePlay = chunkPeak;
+                if (chunkPeak >= 0.0005) telemetryCount++;
+
                 if (msg.chunkIndex === 0) {
-                    const chunkMs = (msg.pcm.length / WORKER_RATE) * 1000;
+                    const chunkMs = (msg.pcm.length / activeSampleRate) * 1000;
                     const renderRatio = Math.max(0.05, (msg.renderMs || 20) / chunkMs);
-                    const totalChunks = Math.max(1, Math.ceil((msg.totalSamples || msg.pcm.length) / CHUNK_SAMPLES));
+                    totalJobChunks = Math.max(1, Math.ceil((msg.totalSamples || msg.pcm.length) / CHUNK_SAMPLES));
                     if (renderRatio < 0.70) {
-                        minStartChunks = Math.min(totalChunks, 2);
+                        minStartChunks = Math.min(totalJobChunks, 3);
                     } else {
-                        const needed = Math.ceil(totalChunks * (1 - 0.80 / Math.min(3.5, renderRatio * 1.15))) + 2;
-                        minStartChunks = Math.min(totalChunks, Math.max(4, needed));
+                        const needed = Math.ceil(totalJobChunks * (1 - 0.80 / Math.min(4.0, renderRatio * 1.15))) + 2;
+                        minStartChunks = Math.min(totalJobChunks, Math.max(4, needed));
                         if (minStartChunks > 8) {
                             try {
                                 worker.postMessage({
@@ -655,12 +683,20 @@
                             } catch (_) {}
                         }
                     }
+                    console.info(`[Chimera Worker] Block 0 (${activeSampleRate} Hz): ${Math.round(chunkMs)}ms in ${Math.round(msg.renderMs || 0)}ms (${renderRatio.toFixed(2)}x) -> Puffer ${minStartChunks}/${totalJobChunks}`);
                 }
                 bufferedChunks.push(msg);
+                if (!playbackStarted && typeof root.setTelemetryState === 'function') {
+                    const pct = Math.min(99, Math.round((bufferedChunks.length / Math.max(1, minStartChunks)) * 100));
+                    root.setTelemetryState(`STATUS: RENDERING // ${pct}%`, 'ENGINE: CHIMERA WASM');
+                }
                 if (!playbackStarted && (bufferedChunks.length >= minStartChunks || msg.isLast)) {
                     playbackStarted = true;
                     if (ctx.state === 'suspended') {
                         try { void ctx.resume(); } catch (_) {}
+                    }
+                    if (typeof root.setTelemetryState === 'function') {
+                        root.setTelemetryState('STATUS: PLAYING // CHIMERA JODEL', 'ENGINE: CHIMERA JODEL');
                     }
                     nextPlayTime = Math.max(ctx.currentTime + 0.045, 0.045);
                     resolveWaiter(activeJobId, { cancelled: false });
@@ -699,19 +735,27 @@
                 stopActivePlayback();
                 try { outGain.disconnect(); } catch (_) {}
             },
-            waitStart(jobId, timeoutMs = 6000) {
+            waitStart(jobId, inactivityMs = 5500) {
                 if (playbackStarted && activeJobId === jobId) {
                     return Promise.resolve({ cancelled: false });
                 }
                 return new Promise((resolve) => {
-                    const tmr = setTimeout(() => {
+                    let tmr = null;
+                    let settled = false;
+                    const done = (res) => {
+                        if (settled) return;
+                        settled = true;
+                        if (tmr) clearTimeout(tmr);
                         startWaiters.delete(jobId);
-                        resolve({ cancelled: false, timedOut: true });
-                    }, timeoutMs);
-                    startWaiters.set(jobId, (res) => {
-                        clearTimeout(tmr);
                         resolve(res);
-                    });
+                    };
+                    const resetTimer = () => {
+                        if (settled) return;
+                        if (tmr) clearTimeout(tmr);
+                        tmr = setTimeout(() => done({ cancelled: false, timedOut: true }), inactivityMs);
+                    };
+                    startWaiters.set(jobId, { resolve: done, resetTimer });
+                    resetTimer();
                 });
             },
             _dispose() {
@@ -2449,12 +2493,12 @@
                     vibratoCues
                 });
                 if (usingWorkerBufferEngine && typeof workletNode.waitStart === 'function') {
-                    const waitRes = await workletNode.waitStart(id, 8000);
+                    const waitRes = await workletNode.waitStart(id, 5500);
                     if (!isPlayingState || (waitRes && waitRes.cancelled)) {
                         return { plan: plan || { end: plan.end }, durationSec: plan.end };
                     }
                     if (waitRes && (waitRes.error || waitRes.timedOut)) {
-                        throw new Error(waitRes.error || 'Worker-Buffer Timeout beim Rendern');
+                        throw new Error(waitRes.error || 'Worker-Buffer Inaktivitäts-Timeout beim Rendern');
                     }
                 } else {
                     scheduleVibratoYodelTimers(workletNode.port, activeNotes, effectiveBpm, jumpInt);
@@ -2480,6 +2524,7 @@
                 activeUiTimers.push(silentGuardTimer);
             } catch (err) {
                 console.warn('[Chimera] Worklet schedule fehlgeschlagen, wechsle auf Formant-Fallback:', err);
+                try { if (workletNode && workletNode.port) workletNode.port.postMessage({ type: 'stopSpeech' }); } catch (_) {}
                 usingFallbackEngine = true;
                 lastErrorMessage = err && err.message ? err.message : String(err);
             }
