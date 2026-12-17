@@ -46,6 +46,8 @@
     let workletReady = false;
     let workletInitPromise = null;
     let usingFallbackEngine = false;
+    let workletProbeDone = false;
+    let workletProbePassed = false;
     let wasmFailed = false;
     let lastErrorMessage = null;
     let currentSampleRate = FULL_RATE;
@@ -200,6 +202,111 @@
     }
 
     /**
+     * Testet das AudioWorklet isoliert in einem eigenen Wegwerf-AudioContext,
+     * damit ein defektes/stummes Firmen-Edge-Worklet niemals den geteilten App-AudioContext blockiert.
+     */
+    async function probeWorkletOnIsolatedContext(AudioCtx) {
+        if (workletProbeDone) return workletProbePassed;
+        workletProbeDone = true;
+
+        let pCtx = null;
+        let pNode = null;
+        try {
+            pCtx = new AudioCtx({ latencyHint: 'interactive' });
+            if (pCtx.state === 'suspended') {
+                await Promise.race([pCtx.resume().catch(() => {}), new Promise(r => setTimeout(r, 600))]);
+            }
+            if (pCtx.state !== 'running') {
+                return false;
+            }
+
+            await pCtx.audioWorklet.addModule(WORKLET_URL);
+            pNode = new AudioWorkletNode(pCtx, 'chimera', {
+                numberOfInputs: 0,
+                numberOfOutputs: 1,
+                outputChannelCount: [2],
+                processorOptions: { module: wasmModule }
+            });
+
+            const analyser = pCtx.createAnalyser();
+            analyser.fftSize = 1024;
+            const muteZero = pCtx.createGain();
+            muteZero.gain.value = 0;
+            pNode.connect(analyser);
+            analyser.connect(muteZero);
+            muteZero.connect(pCtx.destination);
+
+            await new Promise((resolve, reject) => {
+                const to = setTimeout(() => reject(new Error('Probe ready timeout')), 1500);
+                pNode.port.onmessage = (ev) => {
+                    if (ev.data && ev.data.type === 'ready') {
+                        clearTimeout(to);
+                        resolve();
+                    } else if (ev.data && ev.data.type === 'error') {
+                        clearTimeout(to);
+                        reject(new Error(ev.data.message || 'Probe worklet error'));
+                    }
+                };
+                pNode.onprocessorerror = () => {
+                    clearTimeout(to);
+                    reject(new Error('Probe processorerror'));
+                };
+                if (typeof pNode.port.start === 'function') pNode.port.start();
+            });
+
+            if (mainExports) {
+                const probePlan = callWasm('planSong', {
+                    notes: [{ midi: 60, beats: 0.7, syl: makeSyllable('jo', ['j'], 'o', 1, true, true) }],
+                    options: { body: { female: 0.25, child: 0 }, bpm: 120, t0: 0, vibrato: 30 }
+                });
+                pNode.port.postMessage({
+                    type: 'schedule',
+                    gestures: probePlan.gestures,
+                    segments: probePlan.segments,
+                    end: probePlan.end,
+                    id: 1,
+                    replace: true,
+                    lead: 0.01
+                });
+            } else {
+                pNode.port.postMessage({ type: 'gate', level: 1 });
+            }
+
+            const buf = new Float32Array(analyser.fftSize);
+            let maxAbs = 0;
+            let hasNonFinite = false;
+            for (let step = 0; step < 9; step++) {
+                await new Promise(r => setTimeout(r, 45));
+                analyser.getFloatTimeDomainData(buf);
+                for (let i = 0; i < buf.length; i++) {
+                    const v = buf[i];
+                    if (!Number.isFinite(v)) {
+                        hasNonFinite = true;
+                        break;
+                    }
+                    const av = Math.abs(v);
+                    if (av > maxAbs) maxAbs = av;
+                }
+                if (hasNonFinite) break;
+                if (maxAbs >= 0.0005) {
+                    workletProbePassed = true;
+                    return true;
+                }
+            }
+            console.warn('[Chimera] Isolierter Worklet-Probe-Check ohne nutzbaren Pegel (maxAbs=' + maxAbs + ', nonFinite=' + hasNonFinite + ') -> aktiviere WebAudio-Vokal-Fallback.');
+            workletProbePassed = false;
+            return false;
+        } catch (err) {
+            console.warn('[Chimera] Isolierter Worklet-Probe fehlgeschlagen -> aktiviere WebAudio-Vokal-Fallback:', err && err.message ? err.message : err);
+            workletProbePassed = false;
+            return false;
+        } finally {
+            try { if (pNode) { pNode.port.onmessage = null; pNode.disconnect(); } } catch (_) {}
+            try { if (pCtx && pCtx.state !== 'closed') await pCtx.close(); } catch (_) {}
+        }
+    }
+
+    /**
      * Startet oder baut den AudioContext + AudioWorklet auf.
      * Fällt bei restriktiven Edge-/GPO-Umgebungen sauber auf den Web-Audio-Formant-Fallback zurück.
      */
@@ -242,6 +349,22 @@
             currentSampleRate = ctx.sampleRate || FULL_RATE;
             usingFallbackEngine = true;
             workletReady = true;
+            return;
+        }
+
+        // Worklet zuerst isoliert prüfen, bevor ein AudioWorkletNode an den geteilten App-AudioContext gehängt wird
+        const probeOk = await probeWorkletOnIsolatedContext(AudioCtx);
+        if (!probeOk) {
+            audioCtx = ctx;
+            currentSampleRate = ctx.sampleRate || FULL_RATE;
+            usingFallbackEngine = true;
+            workletReady = true;
+            lastErrorMessage = 'AudioWorklet im Browser blockiert/stumm – WebAudio-Vokal-Fallback aktiv.';
+            await Promise.race([
+                resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
+                new Promise(r => setTimeout(r, 1200))
+            ]);
+            setVoiceCharacter(currentVoiceMorph);
             return;
         }
 
@@ -786,24 +909,35 @@
 
         const body = { female: voiceChar, child: 0 };
         const bpm = 128;
-        const plan = callWasm('planSong', {
-            notes: yodelPhrase.map(n => ({ midi: n.midi, beats: n.beats, syl: n.syl })),
-            options: { body, bpm, t0: 0, vibrato: 34 }
-        });
+        let plan = null;
+        let durationSec = 0;
 
-        applyPortamentoAndYodelDynamics(plan, yodelPhrase.map(n => n.ramp));
+        if (!usingFallbackEngine && mainExports && workletNode && workletReady) {
+            plan = callWasm('planSong', {
+                notes: yodelPhrase.map(n => ({ midi: n.midi, beats: n.beats, syl: n.syl })),
+                options: { body, bpm, t0: 0, vibrato: 34 }
+            });
+            applyPortamentoAndYodelDynamics(plan, yodelPhrase.map(n => n.ramp));
 
-        isPlayingState = true;
-        const id = ++speakIdCounter;
-        workletNode.port.postMessage({
-            type: 'schedule',
-            gestures: plan.gestures,
-            segments: plan.segments,
-            end: plan.end,
-            id,
-            replace: true,
-            lead: 0.03
-        });
+            isPlayingState = true;
+            const id = ++speakIdCounter;
+            workletNode.port.postMessage({
+                type: 'schedule',
+                gestures: plan.gestures,
+                segments: plan.segments,
+                end: plan.end,
+                id,
+                replace: true,
+                lead: 0.03
+            });
+            durationSec = plan.end;
+        } else {
+            isPlayingState = true;
+            durationSec = playFallbackFormantNotes(yodelPhrase, bpm, body, 0, {
+                jumpIntensity
+            });
+            plan = { end: durationSec };
+        }
 
         // Synchronisierte Step-Callbacks für UI-Anzeige
         const beatSec = 60 / bpm;
@@ -1376,13 +1510,13 @@
      * Spielt einen mehrstimmigen Jodel-Chor im Akkord-Modus ab (samplegenau synchron ohne Engine-Latenzversatz).
      */
     async function playChordPlan(chimeraSeq, options = {}, callbacks = {}) {
-        await init();
         stop();
 
         const voicesSpec = chimeraSeq.chordVoices;
         const effectiveBpm = (chimeraSeq.bpm || 138) * Math.max(0.25, Math.min(3.0, Number(options.speedMultiplier) || 1.0));
         const jumpInt = chimeraSeq.jumpIntensity !== undefined ? chimeraSeq.jumpIntensity : 0.7;
-        const ctx = audioCtx || getOrCreateAudioContext(null);
+        const ctx = getOrCreateAudioContext(null);
+        audioCtx = ctx;
         if (ctx && ctx.state === 'suspended') {
             try { await ctx.resume(); } catch (_) {}
         }
@@ -1548,8 +1682,10 @@
                 // Nur wenn 450 ms lang kein einziger Worklet-Telemetry-Block (ca. alle 16 ms) ankam,
                 // auf den warmen WebAudio-Vokal-Fallback wechseln.
                 const silentGuardTimer = setTimeout(() => {
-                    if (!isPlayingState || usingFallbackEngine || telemetryCount > startTeleCount) return;
-                    console.warn('[Chimera] AudioWorklet liefert keine Audio-Blöcke -> starte WebAudio-Vokal-Fallback.');
+                    if (!isPlayingState || usingFallbackEngine) return;
+                    const hasAudio = telemetryCount > startTeleCount && lastTelemetry && (lastTelemetry.outRms || 0) >= 0.0001;
+                    if (hasAudio) return;
+                    console.warn('[Chimera] AudioWorklet liefert keinen hörbaren Pegel -> starte WebAudio-Vokal-Fallback.');
                     usingFallbackEngine = true;
                     playFallbackFormantNotes(activeNotes, effectiveBpm, body, 0, {
                         jumpIntensity: jumpInt
