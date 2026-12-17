@@ -330,7 +330,7 @@
             'var KEY_INDEX = {}; for (var ki = 0; ki < CONTROL_KEYS.length; ki++) KEY_INDEX[CONTROL_KEYS[ki]] = ki;',
             'var ARTIC_KEYS = CONTROL_KEYS.slice(0, 17);',
             'var SOURCE_KEYS = ["f0","glide","pressure","breathiness","tension","fry","roughness","vibratoDepth","vibratoRate","drift","voiced","brightness"];',
-            'var GESTURE_RECORD = 272, LABEL_CAP = 24, STEP_RECORD = 48, MAX_BEAT_STEPS = 256, MAX_GESTURES = 4000, TELE_HEADER = 16, TELE_LABELS = 100;',
+            'var GESTURE_RECORD = 272, LABEL_CAP = 24, STEP_RECORD = 48, MAX_BEAT_STEPS = 256, MAX_GESTURES = 4000, TELE_HEADER = 16, TELE_LABELS = 100, CHUNK_SAMPLES = 8192;',
             'var enc = new TextEncoder(), dec = new TextDecoder();',
             'var x = null, h = 0, sr = 32000, failed = false, telemetryOn = true, load = 0;',
             'var activeJobId = 0, fallbackJobId = 0, jobState = null, stepTimer = null;',
@@ -670,6 +670,9 @@
                     scheduleBufferedChunks();
                 }
                 return;
+            }
+            if (msg.type === 'error') {
+                resolveWaiter(null, { cancelled: false, error: msg.message || 'Worker error' });
             }
             if (port && typeof port.onmessage === 'function') {
                 try { port.onmessage({ data: msg }); } catch (_) {}
@@ -2449,6 +2452,9 @@
                     const waitRes = await workletNode.waitStart(id, 8000);
                     if (!isPlayingState || (waitRes && waitRes.cancelled)) {
                         return { plan: plan || { end: plan.end }, durationSec: plan.end };
+                    }
+                    if (waitRes && (waitRes.error || waitRes.timedOut)) {
+                        throw new Error(waitRes.error || 'Worker-Buffer Timeout beim Rendern');
                     }
                 } else {
                     scheduleVibratoYodelTimers(workletNode.port, activeNotes, effectiveBpm, jumpInt);
