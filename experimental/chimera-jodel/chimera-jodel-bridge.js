@@ -46,6 +46,7 @@
     let workletReady = false;
     let workletInitPromise = null;
     let usingFallbackEngine = false;
+    let usingScriptProcessorEngine = false;
     let workletProbeDone = false;
     let workletProbePassed = false;
     let wasmFailed = false;
@@ -56,6 +57,7 @@
     let loadAtMs = 0;
     let slowLoad = 0;
     let rebuilding = false;
+    let peakRmsSincePlay = 0;
 
     const FALLBACK_VOWEL_FORMANTS = {
         o: [450, 800, 2500],
@@ -307,8 +309,314 @@
     }
 
     /**
-     * Startet oder baut den AudioContext + AudioWorklet auf.
-     * Fällt bei restriktiven Edge-/GPO-Umgebungen sauber auf den Web-Audio-Formant-Fallback zurück.
+     * Erzeugt einen WebAudio ScriptProcessorNode als direkten Main-Thread-Host für die
+     * echte Chimera-WASM-Engine (`engine_new` / `engine_schedule` / `engine_render`).
+     * Umgeht defekte/stumme AudioWorklets (z.B. Firmen-Edge) ohne Verlust des echten Jodel-Klangs.
+     */
+    function createScriptProcessorChimeraNode(ctx, mod) {
+        if (!ctx || typeof ctx.createScriptProcessor !== 'function' || !mod) {
+            return null;
+        }
+        const CONTROL_KEYS = [
+            'jaw', 'tbX', 'tbY', 'ttX', 'ttY', 'ttCurl', 'root',
+            'lipAp', 'lipProt', 'lipWidth', 'labiodental', 'velum', 'larynx',
+            'epilarynx', 'ventricular', 'lateral', 'dorsum',
+            'abduction', 'closure', 'breath', 'f0', 'vibrato'
+        ];
+        const KEY_INDEX = Object.fromEntries(CONTROL_KEYS.map((k, i) => [k, i]));
+        const ARTIC_KEYS = CONTROL_KEYS.slice(0, 17);
+        const SOURCE_KEYS = [
+            'f0', 'glide', 'pressure', 'breathiness', 'tension', 'fry',
+            'roughness', 'vibratoDepth', 'vibratoRate', 'drift', 'voiced', 'brightness'
+        ];
+        const GESTURE_RECORD = 272;
+        const LABEL_CAP = 24;
+        const STEP_RECORD = 48;
+        const MAX_BEAT_STEPS = 256;
+        const MAX_GESTURES = 4000;
+        const TELE_HEADER = 16;
+        const TELE_LABELS = 4 * 25;
+
+        const sr = ctx.sampleRate || FULL_RATE;
+        const inst = new WebAssembly.Instance(mod, {});
+        const x = inst.exports;
+        const h = x.engine_new(sr);
+
+        const sp = ctx.createScriptProcessor(2048, 0, 2);
+        let failed = false;
+        let disposed = false;
+        let telemetryOn = true;
+        let load = 0;
+
+        const clipUtf8 = (str) => {
+            let b = enc.encode(String(str));
+            if (b.length > LABEL_CAP) {
+                let n = LABEL_CAP;
+                while (n > 0 && (b[n] & 192) === 128) n--;
+                b = b.slice(0, n);
+            }
+            return b;
+        };
+
+        const writeGestures = (buf, at, gestures) => {
+            const n = Math.min(gestures.length, MAX_GESTURES);
+            const dv = new DataView(buf, at, n * GESTURE_RECORD);
+            const bytes = new Uint8Array(buf, at, n * GESTURE_RECORD);
+            for (let i = 0; i < n; i++) {
+                const g = gestures[i];
+                const o = i * GESTURE_RECORD;
+                const head = [
+                    g.t0, g.t1, g.rampIn, g.rampOut, g.strength,
+                    g.speed ?? NaN, g.releaseHold ?? NaN, g.tag ?? NaN
+                ];
+                for (let j = 0; j < 8; j++) dv.setFloat64(o + j * 8, head[j], true);
+                for (let k = 0; k < CONTROL_KEYS.length; k++) dv.setFloat64(o + 64 + k * 8, NaN, true);
+                if (g.targets) {
+                    for (const [key, value] of Object.entries(g.targets)) {
+                        const k = KEY_INDEX[key];
+                        if (k !== undefined && value !== undefined) {
+                            dv.setFloat64(o + 64 + k * 8, value, true);
+                        }
+                    }
+                }
+                if (g.label === undefined) {
+                    bytes[o + 240] = 255;
+                } else {
+                    const b = clipUtf8(g.label);
+                    bytes[o + 240] = b.length;
+                    bytes.set(b, o + 241);
+                }
+            }
+            return n;
+        };
+
+        const writeSteps = (buf, at, steps) => {
+            const n = Math.min(steps.length, MAX_BEAT_STEPS);
+            const dv = new DataView(buf, at, n * STEP_RECORD);
+            const bytes = new Uint8Array(buf, at, n * STEP_RECORD);
+            for (let i = 0; i < n; i++) {
+                const s = steps[i];
+                const o = i * STEP_RECORD;
+                if (!s) {
+                    bytes[o] = 255;
+                    continue;
+                }
+                const b = clipUtf8(s.id);
+                bytes[o] = b.length;
+                bytes.set(b, o + 1);
+                dv.setFloat64(o + 32, s.note ?? NaN, true);
+                dv.setFloat64(o + 40, s.accent ?? NaN, true);
+            }
+            return n;
+        };
+
+        const readBody = () => ({
+            female: x.engine_body_female(h),
+            child: x.engine_body_child(h)
+        });
+
+        const readHumanTelemetry = () => {
+            const mem = x.memory.buffer;
+            const p = x.engine_telemetry(h);
+            const head = new Float64Array(mem, p, TELE_HEADER);
+            const len = TELE_HEADER + head[11] + 3 * (head[12] + head[13]) + 2 * head[14];
+            const block = new Float64Array(mem, p, len);
+            const labels = new Uint8Array(mem, x.engine_tele_labels(h), TELE_LABELS);
+            const [
+                phLen, orLen, velumPort, f0, voicing, pLung, outRms,
+                noiseLevel, noiseNode, gate, clock, nArtic, nPh, nOr, nScope, nActive
+            ] = block;
+            let o = TELE_HEADER;
+            const take = (cnt) => Float32Array.from(block.subarray(o, o += cnt));
+            const artic = take(nArtic);
+            const phAreas = take(nPh);
+            const orAreas = take(nOr);
+            const pressureRms = take(nPh + nOr);
+            const flow = take(nPh + nOr);
+            const glottalArea = take(nScope);
+            const glottalFlow = take(nScope);
+            const active = [];
+            for (let i = 0; i < nActive; i++) {
+                const lLen = labels[i * 25];
+                active.push(dec.decode(labels.subarray(i * 25 + 1, i * 25 + 1 + lLen)));
+            }
+            return {
+                type: 'telemetry',
+                t: {
+                    artic, phAreas, orAreas, phLen, orLen, pressureRms, flow,
+                    velumPort, glottalArea, glottalFlow, f0, voicing, pLung,
+                    outRms, noiseLevel, noiseNode, gate, clock, active
+                },
+                load,
+                body: readBody(),
+                nPh,
+                nOr,
+                beatStep: x.engine_beat_step(h)
+            };
+        };
+
+        const postToBridge = (msg) => {
+            if (!disposed && port && typeof port.onmessage === 'function') {
+                try { port.onmessage({ data: msg }); } catch (_) {}
+            }
+        };
+
+        const postReady = () => {
+            postToBridge({
+                type: 'ready',
+                sampleRate: sr,
+                body: readBody(),
+                nPh: x.engine_n_ph(h),
+                nOr: x.engine_n_or(h),
+                creature: 'human'
+            });
+        };
+
+        const fail = (err) => {
+            if (failed) return;
+            failed = true;
+            postToBridge({ type: 'error', message: `engine stopped: ${String(err)}` });
+        };
+
+        const valuesArr = () => new Float64Array(x.memory.buffer, x.engine_values(h), 32).fill(NaN);
+
+        const handle = (m) => {
+            switch (m.type) {
+                case 'body':
+                    x.engine_set_body(h, m.body.female, m.body.child);
+                    postReady();
+                    break;
+                case 'artic': {
+                    const v = valuesArr();
+                    for (const [k, val] of Object.entries(m.values || {})) {
+                        const i = ARTIC_KEYS.indexOf(k);
+                        if (i >= 0 && typeof val === 'number') v[i] = val;
+                    }
+                    x.engine_set_artic(h, m.tipFree === undefined ? 2 : m.tipFree ? 1 : 0);
+                    break;
+                }
+                case 'source': {
+                    const v = valuesArr();
+                    for (const [k, val] of Object.entries(m.values || {})) {
+                        const i = SOURCE_KEYS.indexOf(k);
+                        if (i >= 0) v[i] = typeof val === 'boolean' ? (val ? 1 : 0) : val;
+                    }
+                    x.engine_set_source(h);
+                    break;
+                }
+                case 'gate':
+                    x.engine_set_gate(h, m.level);
+                    break;
+                case 'telemetry':
+                    telemetryOn = Boolean(m.enabled);
+                    break;
+                case 'schedule': {
+                    const n = writeGestures(x.memory.buffer, x.engine_records(h), m.gestures || []);
+                    const off = x.engine_schedule(h, n, m.lead ?? 0.03, m.replace ? 1 : 0);
+                    if (m.segments && m.segments.length) {
+                        postToBridge({
+                            type: 'planned',
+                            id: m.id,
+                            t0: off,
+                            end: (m.end || 0) + off,
+                            segments: m.segments.map(s => ({ ...s, t0: s.t0 + off, t1: s.t1 + off }))
+                        });
+                    }
+                    break;
+                }
+                case 'stopSpeech':
+                    x.engine_stop_speech(h);
+                    break;
+                case 'release':
+                    x.engine_release(h, m.tag);
+                    break;
+                case 'beat': {
+                    const n = m.steps ? writeSteps(x.memory.buffer, x.engine_records(h), m.steps) : 0;
+                    x.engine_set_beat(h, m.steps ? 1 : 0, n, m.bpm ?? NaN, m.swing ?? NaN, m.playing === undefined ? 2 : m.playing ? 1 : 0);
+                    break;
+                }
+                case 'beatHit':
+                    writeSteps(x.memory.buffer, x.engine_records(h), [{ id: m.id, note: m.note, accent: m.accent }]);
+                    x.engine_beat_hit(h);
+                    break;
+            }
+        };
+
+        let readySent = false;
+        const port = {
+            onmessage: null,
+            postMessage(m) {
+                if (failed || disposed || !m) return;
+                try { handle(m); } catch (err) { fail(err); }
+            },
+            start() {
+                if (!readySent && !disposed) {
+                    readySent = true;
+                    queueMicrotask(() => { if (!disposed) postReady(); });
+                }
+            }
+        };
+
+        sp.port = port;
+        sp.onprocessorerror = null;
+        sp._dispose = () => {
+            disposed = true;
+            sp.onaudioprocess = null;
+            port.onmessage = null;
+        };
+
+        sp.onaudioprocess = (ev) => {
+            const outBuf = ev.outputBuffer;
+            if (!outBuf || outBuf.numberOfChannels === 0) return;
+            const outL = outBuf.getChannelData(0);
+            const outR = outBuf.numberOfChannels > 1 ? outBuf.getChannelData(1) : null;
+            if (failed || disposed) {
+                outL.fill(0);
+                if (outR) outR.fill(0);
+                return;
+            }
+
+            const t0 = performance.now();
+            try {
+                const CHUNK = 128;
+                for (let off = 0; off < outL.length; off += CHUNK) {
+                    const len = Math.min(CHUNK, outL.length - off);
+                    const p = x.engine_render(h, len);
+                    const raw = new Float32Array(x.memory.buffer, p, len);
+                    for (let i = 0; i < len; i++) {
+                        const s = raw[i];
+                        const v = (Number.isFinite(s) && s >= -4 && s <= 4) ? s : 0;
+                        outL[off + i] = v;
+                        if (outR) outR[off + i] = v;
+                    }
+                }
+            } catch (err) {
+                outL.fill(0);
+                if (outR) outR.fill(0);
+                fail(err);
+                return;
+            }
+
+            const dt = performance.now() - t0;
+            const budget = (outL.length / sr) * 1000;
+            load += 0.05 * (dt / budget - load);
+
+            if (telemetryOn && !failed && !disposed) {
+                try {
+                    postToBridge(readHumanTelemetry());
+                } catch (err) {
+                    fail(err);
+                }
+            }
+        };
+
+        return sp;
+    }
+
+    /**
+     * Startet oder baut den AudioContext + Chimera WASM Audio-Engine auf.
+     * Nutzt AudioWorklet wenn verifiziert; auf Edge/HTTP wird die echte Chimera-WASM-Engine
+     * direkt über ScriptProcessorNode gehostet und fällt nur bei Totalausfall auf WebAudio-Formanten zurück.
      */
     async function buildAudioWorklet(requestedRate) {
         const AudioCtx = root.AudioContext || root.webkitAudioContext;
@@ -326,52 +634,13 @@
             ? ctx.resume().catch(() => {})
             : Promise.resolve();
 
-        const ua = (root.navigator && root.navigator.userAgent) ? String(root.navigator.userAgent) : '';
-        const isEdgeBrowser = /\bEdg(?:A|iOS)?\//.test(ua);
-        let forceWorkletOnEdge = false;
-        try {
-            const sp = root.location && root.location.search ? new URLSearchParams(root.location.search) : null;
-            forceWorkletOnEdge = (sp && sp.get('chimeraWorklet') === '1')
-                || (root.localStorage && root.localStorage.getItem('chimera_engine') === 'wasm');
-        } catch (_) {}
-        const skipWorkletOnEdge = isEdgeBrowser && !forceWorkletOnEdge;
-
-        if (!root.isSecureContext || !ctx.audioWorklet || skipWorkletOnEdge) {
-            audioCtx = ctx;
-            currentSampleRate = ctx.sampleRate || FULL_RATE;
-            usingFallbackEngine = true;
-            workletReady = true;
-            lastErrorMessage = skipWorkletOnEdge
-                ? 'Microsoft Edge erkannt: WebAudio-Vokal-Engine aktiv (AudioWorklet-Schutz).'
-                : (!root.isSecureContext
-                    ? 'Unsicherer HTTP-Kontext (AudioWorklet deaktiviert) – nutze WebAudio-Vokal-Fallback.'
-                    : 'AudioWorklet nicht verfügbar – nutze WebAudio-Vokal-Fallback.');
-            console.warn('[Chimera]', lastErrorMessage);
-            await Promise.race([
-                resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
-                new Promise(r => setTimeout(r, 1200))
-            ]);
-            setVoiceCharacter(currentVoiceMorph);
-            return;
-        }
-
         const wasmOk = await ensureWasmCompiled();
         if (!wasmOk || !wasmModule) {
             audioCtx = ctx;
             currentSampleRate = ctx.sampleRate || FULL_RATE;
             usingFallbackEngine = true;
+            usingScriptProcessorEngine = false;
             workletReady = true;
-            return;
-        }
-
-        // Worklet zuerst isoliert prüfen, bevor ein AudioWorkletNode an den geteilten App-AudioContext gehängt wird
-        const probeOk = await probeWorkletOnIsolatedContext(AudioCtx);
-        if (!probeOk) {
-            audioCtx = ctx;
-            currentSampleRate = ctx.sampleRate || FULL_RATE;
-            usingFallbackEngine = true;
-            workletReady = true;
-            lastErrorMessage = 'AudioWorklet im Browser blockiert/stumm – WebAudio-Vokal-Fallback aktiv.';
             await Promise.race([
                 resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
                 new Promise(r => setTimeout(r, 1200))
@@ -380,31 +649,77 @@
             return;
         }
 
-        let node;
+        const ua = (root.navigator && root.navigator.userAgent) ? String(root.navigator.userAgent) : '';
+        const isEdgeBrowser = /\bEdg(?:A|iOS)?\//.test(ua);
+        let forceWorkletOnEdge = false;
         try {
-            await ctx.audioWorklet.addModule(WORKLET_URL);
-            node = new AudioWorkletNode(ctx, 'chimera', {
-                numberOfInputs: 0,
-                numberOfOutputs: 1,
-                outputChannelCount: [2],
-                processorOptions: { module: wasmModule }
-            });
-        } catch (err) {
-            lastErrorMessage = err && err.message ? err.message : String(err);
-            console.warn('[Chimera] AudioWorklet init fehlgeschlagen, nutze WebAudio-Formant-Fallback:', lastErrorMessage);
+            const spParams = root.location && root.location.search ? new URLSearchParams(root.location.search) : null;
+            forceWorkletOnEdge = (spParams && spParams.get('chimeraWorklet') === '1')
+                || (root.localStorage && root.localStorage.getItem('chimera_engine') === 'wasm');
+        } catch (_) {}
+        const skipWorkletOnEdge = isEdgeBrowser && !forceWorkletOnEdge;
+
+        let node = null;
+        let usedScriptProc = false;
+
+        if (root.isSecureContext && ctx.audioWorklet && !skipWorkletOnEdge) {
+            const probeOk = await probeWorkletOnIsolatedContext(AudioCtx);
+            if (probeOk) {
+                try {
+                    await ctx.audioWorklet.addModule(WORKLET_URL);
+                    node = new AudioWorkletNode(ctx, 'chimera', {
+                        numberOfInputs: 0,
+                        numberOfOutputs: 1,
+                        outputChannelCount: [2],
+                        processorOptions: { module: wasmModule }
+                    });
+                } catch (err) {
+                    console.warn('[Chimera] AudioWorklet init fehlgeschlagen, versuche ScriptProcessor:', err && err.message ? err.message : err);
+                    node = null;
+                }
+            } else {
+                console.warn('[Chimera] AudioWorklet-Probe blockiert -> hoste echte Chimera-WASM via ScriptProcessor.');
+            }
+        } else if (skipWorkletOnEdge) {
+            console.info('[Chimera] Microsoft Edge erkannt: hoste echte Chimera-WASM-Stimme via WebAudio ScriptProcessor.');
+        }
+
+        if (!node) {
+            try {
+                node = createScriptProcessorChimeraNode(ctx, wasmModule);
+                if (node) {
+                    usedScriptProc = true;
+                }
+            } catch (err) {
+                console.warn('[Chimera] ScriptProcessor init fehlgeschlagen, nutze WebAudio-Formant-Fallback:', err && err.message ? err.message : err);
+                node = null;
+            }
+        }
+
+        if (!node) {
+            lastErrorMessage = 'Weder AudioWorklet noch ScriptProcessor verfügbar – nutze WebAudio-Vokal-Fallback.';
+            console.warn('[Chimera]', lastErrorMessage);
             if (!usesSharedAudioCtx && ctx !== audioCtx) {
                 try { await ctx.close(); } catch (_) {}
             }
             audioCtx = ctx;
             currentSampleRate = ctx.sampleRate || FULL_RATE;
             usingFallbackEngine = true;
+            usingScriptProcessorEngine = false;
             workletReady = true;
+            await Promise.race([
+                resumePromise.then(() => ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : undefined),
+                new Promise(r => setTimeout(r, 1200))
+            ]);
+            setVoiceCharacter(currentVoiceMorph);
             return;
         }
 
+        lastErrorMessage = null;
         const oldCtx = (!usesSharedAudioCtx && ctx !== audioCtx) ? audioCtx : null;
         if (workletNode) {
-            workletNode.port.onmessage = null;
+            if (typeof workletNode._dispose === 'function') workletNode._dispose();
+            if (workletNode.port) workletNode.port.onmessage = null;
             try { workletNode.disconnect(); } catch (_) {}
         }
         if (masterGain) {
@@ -424,6 +739,7 @@
         slowLoad = 0;
         workletReady = false;
         usingFallbackEngine = false;
+        usingScriptProcessorEngine = usedScriptProc;
 
         if (oldCtx) {
             try { void oldCtx.close(); } catch (_) {}
@@ -469,8 +785,10 @@
         } catch (err) {
             lastErrorMessage = err && err.message ? err.message : String(err);
             console.warn('[Chimera] Worklet ready fehlgeschlagen, aktiviere Formant-Fallback:', lastErrorMessage);
+            if (typeof node._dispose === 'function') node._dispose();
             try { node.disconnect(); } catch (_) {}
             workletNode = null;
+            usingScriptProcessorEngine = false;
             usingFallbackEngine = true;
             workletReady = true;
         }
@@ -498,7 +816,7 @@
         if (now - builtAtMs >= WARM_UP_MS && !rebuilding) {
             const clampedLoad = Math.min(1.5, msg.load || 0);
             slowLoad += ((clampedLoad - slowLoad) * dt) / 2.0;
-            if (slowLoad > OVERLOAD_THRESHOLD && currentSampleRate > LIGHT_RATE && !triedLighterRate) {
+            if (slowLoad > OVERLOAD_THRESHOLD && currentSampleRate > LIGHT_RATE && !triedLighterRate && !usingScriptProcessorEngine && !usesSharedAudioCtx) {
                 void rebuildLighter();
             }
         }
@@ -517,6 +835,9 @@
             sampleRate: currentSampleRate,
             latencyMs: totalLatencyMs
         };
+        if (lastTelemetry.outRms > peakRmsSincePlay) {
+            peakRmsSincePlay = lastTelemetry.outRms;
+        }
 
         notifyTelemetry(lastTelemetry);
     }
@@ -626,11 +947,13 @@
     async function dispose() {
         stop();
         if (workletNode) {
-            workletNode.port.onmessage = null;
+            if (typeof workletNode._dispose === 'function') workletNode._dispose();
+            if (workletNode.port) workletNode.port.onmessage = null;
             workletNode.onprocessorerror = null;
             try { workletNode.disconnect(); } catch (_) {}
             workletNode = null;
         }
+        usingScriptProcessorEngine = false;
         if (masterGain) {
             try { masterGain.disconnect(); } catch (_) {}
             masterGain = null;
@@ -1676,6 +1999,7 @@
                 applyPortamentoAndYodelDynamics(plan, activeNotes.map(n => n.rampIn ?? 0.04));
 
                 isPlayingState = true;
+                peakRmsSincePlay = 0;
                 const startTeleCount = telemetryCount;
                 const id = ++speakIdCounter;
                 workletNode.port.postMessage({
@@ -1690,19 +2014,22 @@
                 scheduleVibratoYodelTimers(workletNode.port, activeNotes, effectiveBpm, jumpInt);
                 durationSec = plan.end;
 
-                // Silent-Worklet-Schutz (z.B. Firmen-Edge blockiert Audio-Thread ohne Console-Error):
-                // Nur wenn 450 ms lang kein einziger Worklet-Telemetry-Block (ca. alle 16 ms) ankam,
-                // auf den warmen WebAudio-Vokal-Fallback wechseln.
+                // Silent-Node-Schutz (z.B. blockierter Audio-Thread ohne Console-Error):
+                // Nur wenn nach 650 ms kein einziges Telemetry-Paket mit hörbarem Pegel ankam,
+                // auf den WebAudio-Vokal-Fallback wechseln.
+                const guardDelayMs = usingScriptProcessorEngine ? 650 : 450;
                 const silentGuardTimer = setTimeout(() => {
                     if (!isPlayingState || usingFallbackEngine) return;
-                    const hasAudio = telemetryCount > startTeleCount && lastTelemetry && (lastTelemetry.outRms || 0) >= 0.0001;
+                    const hasAudio = telemetryCount > startTeleCount && (
+                        peakRmsSincePlay >= 0.0001 || (lastTelemetry && (lastTelemetry.outRms || 0) >= 0.0001)
+                    );
                     if (hasAudio) return;
-                    console.warn('[Chimera] AudioWorklet liefert keinen hörbaren Pegel -> starte WebAudio-Vokal-Fallback.');
+                    console.warn('[Chimera] WASM-Node liefert keinen hörbaren Pegel -> starte WebAudio-Vokal-Fallback.');
                     usingFallbackEngine = true;
                     playFallbackFormantNotes(activeNotes, effectiveBpm, body, 0, {
                         jumpIntensity: jumpInt
                     });
-                }, 450);
+                }, guardDelayMs);
                 activeUiTimers.push(silentGuardTimer);
             } catch (err) {
                 console.warn('[Chimera] Worklet schedule fehlgeschlagen, wechsle auf Formant-Fallback:', err);
@@ -1765,6 +2092,7 @@
             sampleRate: currentSampleRate,
             voiceCharacter: currentVoiceMorph,
             engineMode: usingFallbackEngine ? 'web-audio-fallback' : 'chimera-wasm',
+            engineDriver: usingFallbackEngine ? 'fallback' : (usingScriptProcessorEngine ? 'scriptprocessor' : 'worklet'),
             lastError: lastErrorMessage,
             lastTelemetry
         };
