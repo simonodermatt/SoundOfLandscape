@@ -664,7 +664,7 @@
                 if (chunkPeak > peakRmsSincePlay) peakRmsSincePlay = chunkPeak;
                 if (chunkPeak >= 0.0005) telemetryCount++;
 
-                if (msg.chunkIndex === 0) {
+                if (msg.chunkIndex === 0 || msg.chunkIndex === 1) {
                     const chunkMs = (msg.pcm.length / activeSampleRate) * 1000;
                     const renderRatio = Math.max(0.05, (msg.renderMs || 20) / chunkMs);
                     totalJobChunks = Math.max(1, Math.ceil((msg.totalSamples || msg.pcm.length) / CHUNK_SAMPLES));
@@ -683,7 +683,7 @@
                             } catch (_) {}
                         }
                     }
-                    console.info(`[Chimera Worker] Block 0 (${activeSampleRate} Hz): ${Math.round(chunkMs)}ms in ${Math.round(msg.renderMs || 0)}ms (${renderRatio.toFixed(2)}x) -> Puffer ${minStartChunks}/${totalJobChunks}`);
+                    console.info(`[Chimera Worker] Block ${msg.chunkIndex} (${activeSampleRate} Hz): ${Math.round(chunkMs)}ms in ${Math.round(msg.renderMs || 0)}ms (${renderRatio.toFixed(2)}x) -> Puffer ${minStartChunks}/${totalJobChunks}`);
                 }
                 bufferedChunks.push(msg);
                 if (!playbackStarted && typeof root.setTelemetryState === 'function') {
@@ -698,6 +698,7 @@
                     if (typeof root.setTelemetryState === 'function') {
                         root.setTelemetryState('STATUS: PLAYING // CHIMERA JODEL', 'ENGINE: CHIMERA JODEL');
                     }
+                    console.info(`[Chimera Worker] Wiedergabe startet (${bufferedChunks.length}/${totalJobChunks} Blöcke gepuffert, Peak=${peakRmsSincePlay.toFixed(3)})`);
                     nextPlayTime = Math.max(ctx.currentTime + 0.045, 0.045);
                     resolveWaiter(activeJobId, { cancelled: false });
                     startTelemetryPump();
