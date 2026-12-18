@@ -664,13 +664,14 @@
         return audioBuf;
     }
 
-    function getVinylSegCacheKey(seg, femaleVal, jumpInt) {
+    function getVinylSegCacheKey(seg, femaleVal, jumpInt, isSolo = false) {
         if (!seg) return '';
         const sid = seg.seqId !== undefined ? seg.seqId : 0;
         const pid = seg.panoId || '';
         const root = seg.rootMidi || 0;
         const durCs = Math.round((seg.durationSec || 0) * 100);
-        return `${sid}|${seg.index}|${pid}|${root}|${durCs}|${Math.round((femaleVal ?? 0.25) * 100)}|${Math.round((jumpInt ?? 0.7) * 100)}`;
+        const modeTag = isSolo ? 'solo' : 'chor';
+        return `${sid}|${seg.index}|${pid}|${root}|${durCs}|${Math.round((femaleVal ?? 0.25) * 100)}|${Math.round((jumpInt ?? 0.7) * 100)}|${modeTag}`;
     }
 
     function evictVinylHqCache(centerIdx) {
@@ -681,16 +682,23 @@
         }
     }
 
-    function renderVinylSegmentToBuffer(seg, bodyFemale, jumpInt, chimeraSeq) {
+    function getVinylSegmentVoices(seg, isSolo) {
+        if (!seg) return [];
+        if (isSolo && seg.soloVoice) return [seg.soloVoice];
+        const chor = seg.chordVoices || [];
+        return isSolo && chor.length ? [chor[0]] : chor;
+    }
+
+    function renderVinylSegmentToBuffer(seg, bodyFemale, jumpInt, chimeraSeq, isSolo = false) {
         if (!seg) return Promise.resolve(null);
-        const key = getVinylSegCacheKey(seg, bodyFemale, jumpInt);
+        const key = getVinylSegCacheKey(seg, bodyFemale, jumpInt, isSolo);
         if (vinylHqCache.has(key)) return Promise.resolve(vinylHqCache.get(key));
         if (vinylHqInFlight.has(key)) return vinylHqInFlight.get(key);
 
         const task = (async () => {
             const ok = await ensureWasmCompiled();
             if (!ok || !wasmModule || !mainExports) return null;
-            const voices = seg.chordVoices || [];
+            const voices = getVinylSegmentVoices(seg, isSolo);
             if (!voices.length) return null;
 
             const baseBpm = (chimeraSeq && chimeraSeq.bpm) || 120;
@@ -711,7 +719,7 @@
                 };
                 const vPlan = callWasm('planSong', {
                     notes: (v.notes || []).map(n => ({ midi: n.midi, beats: n.beats, syl: n.syl })),
-                    options: { body: vBody, bpm: baseBpm, t0: 0, vibrato: 36 }
+                    options: { body: vBody, bpm: baseBpm, t0: 0, vibrato: isSolo ? 52 : 36 }
                 });
                 const cues = computeVibratoCues(v.notes || [], baseBpm, jumpInt);
                 const pass = await createWorkerRenderPromise(
@@ -724,7 +732,7 @@
                     job => { vinylHqJobs.add(job); }
                 );
                 maxSamples = Math.max(maxSamples, pass.pcm.length);
-                voiceTracks.push({ pcm: pass.pcm, pan: v.pan || 0 });
+                voiceTracks.push({ pcm: pass.pcm, pan: isSolo ? 0 : (v.pan || 0) });
             }
 
             const audioBuf = mixStereoVoicesToBuffer(ctx, voiceTracks, maxSamples, renderSr);
@@ -745,7 +753,7 @@
         return task;
     }
 
-    async function prefetchVinylHq(chimeraSeq, startIdx = 0, count = 2, bodyFemaleOverride) {
+    async function prefetchVinylHq(chimeraSeq, startIdx = 0, count = 2, bodyFemaleOverride, isSolo = false) {
         if (!chimeraSeq || !Array.isArray(chimeraSeq.chordSegments) || chimeraSeq.chordSegments.length === 0) return;
         if (typeof Worker !== 'function' || typeof Blob !== 'function') return;
         const bodyFemale = Number.isFinite(bodyFemaleOverride)
@@ -756,7 +764,7 @@
         const end = Math.min(chimeraSeq.chordSegments.length, begin + Math.max(1, count));
         for (let i = begin; i < end; i++) {
             try {
-                await renderVinylSegmentToBuffer(chimeraSeq.chordSegments[i], bodyFemale, jumpInt, chimeraSeq);
+                await renderVinylSegmentToBuffer(chimeraSeq.chordSegments[i], bodyFemale, jumpInt, chimeraSeq, Boolean(isSolo));
             } catch (_) {
                 break;
             }
@@ -2314,6 +2322,57 @@
                 };
             });
 
+            // Dedizierte 1-stimmige Solo-Jodelstimme pro Rille (Brust -> optional Falsett-Sprung -> Ausklang)
+            const soloJumpSemis = isPeak
+                ? (jumpIntensity >= 0.7 ? 12 : (jumpIntensity >= 0.35 ? 9 : 7))
+                : (isMinor ? 3 : 4);
+            const soloPeakMidi = Math.min(82, Math.max(45, rootMidi + soloJumpSemis));
+            const soloFalsetto = Boolean(isPeak && jumpIntensity >= 0.35);
+            const soloHoldVowel = soloFalsetto ? (sIdx % 2 === 0 ? 'i' : 'e') : (sIdx % 2 === 0 ? 'o' : 'u');
+            const soloFemale = soloFalsetto
+                ? Math.min(0.95, Math.max(0.45, voiceChar + 0.18))
+                : Math.max(0.05, Math.min(0.85, voiceChar));
+            const soloVoice = {
+                voiceIndex: 0,
+                kind: isPeak ? 'peak' : 'valley',
+                midi: soloPeakMidi,
+                f0Hz: Math.round(440 * Math.pow(2, (soloPeakMidi - 69) / 12) * 10) / 10,
+                vowel: soloHoldVowel,
+                isFalsetto: soloFalsetto,
+                pan: 0,
+                body: { female: Math.round(soloFemale * 100) / 100, child: 0 },
+                syllableLabel: `/${soloHoldVowel}/ ${soloFalsetto ? 'FALSETT' : 'BRUST'}`,
+                notes: [
+                    {
+                        midi: rootMidi,
+                        beats: pickUpSec / beatSec,
+                        rampIn: 0.025,
+                        isFalsetto: false,
+                        vowel: 'o',
+                        syl: makeSyllable('jo', ['j'], 'o', 0, false, false),
+                        durationSec: pickUpSec
+                    },
+                    {
+                        midi: soloPeakMidi,
+                        beats: holdSec / beatSec,
+                        rampIn: soloFalsetto ? 0.02 : 0.035,
+                        isFalsetto: soloFalsetto,
+                        vowel: soloHoldVowel,
+                        syl: makeSyllable(soloFalsetto ? 'hi' : 'jo', [soloFalsetto ? 'h' : 'j'], soloHoldVowel, 1, false, false),
+                        durationSec: holdSec
+                    },
+                    {
+                        midi: rootMidi,
+                        beats: tailSec / beatSec,
+                        rampIn: 0.045,
+                        isFalsetto: false,
+                        vowel: 'u',
+                        syl: makeSyllable('du', ['d'], 'u', 0, true, true),
+                        durationSec: tailSec
+                    }
+                ]
+            };
+
             chordSegments.push({
                 seqId,
                 index: sIdx,
@@ -2323,6 +2382,7 @@
                 durationSec: segDurSec,
                 kind: isPeak ? 'peak' : 'valley',
                 rootMidi,
+                soloVoice,
                 chordVoices
             });
 
@@ -2733,11 +2793,12 @@
         const totalOrigSec = chimeraSeq.totalTime || segments.reduce((sum, s) => sum + (s.durationSec || 0), 0);
         const totalScaledSec = totalOrigSec / speedMultiplier;
 
+        const isSolo = Boolean(options.solo);
         let firstIdx = segments.findIndex(seg => ((seg.startTimeSec + seg.durationSec) / speedMultiplier) > startOffsetSec);
         if (firstIdx < 0) firstIdx = Math.max(0, segments.length - 1);
 
         const firstSeg = segments[firstIdx];
-        const firstKey = firstSeg ? getVinylSegCacheKey(firstSeg, optFemale, jumpInt) : '';
+        const firstKey = firstSeg ? getVinylSegCacheKey(firstSeg, optFemale, jumpInt, isSolo) : '';
         if (firstKey && !vinylHqCache.has(firstKey) && vinylHqInFlight.has(firstKey)) {
             await Promise.race([
                 vinylHqInFlight.get(firstKey).catch(() => null),
@@ -2756,7 +2817,7 @@
         function activateSegmentTelemetry(seg) {
             if (!isPlayingState) return;
             const isPeak = seg.kind === 'peak';
-            const voices = seg.chordVoices || [];
+            const voices = getVinylSegmentVoices(seg, isSolo);
             activeChoirFaces = voices.map((v, idx) => ({
                 voiceIndex: idx,
                 telemetry: null,
@@ -2771,7 +2832,7 @@
                 f0Hz: v.f0Hz || 220,
                 playing: true
             }));
-            currentSyllableLabel = `${seg.titel || 'Vinyl'} · ${isPeak ? 'FALSETT' : 'BRUST'}`;
+            currentSyllableLabel = `${seg.titel || 'Vinyl'} · ${isSolo ? 'SOLO ' : ''}${isPeak ? 'FALSETT' : 'BRUST'}`;
             const leadVoice = voices[voices.length - 1] || voices[0];
             currentStepMeta = {
                 vowel: (leadVoice && leadVoice.vowel) || (isPeak ? 'i' : 'o'),
@@ -2815,16 +2876,16 @@
         }
 
         function scheduleSegment(seg, segCtxStart, segOffsetSec) {
-            const voices = seg.chordVoices || [];
+            const voices = getVinylSegmentVoices(seg, isSolo);
             if (!voices.length) return;
-            const gainPerVoice = Math.min(0.45, 0.78 / Math.sqrt(voices.length));
+            const gainPerVoice = isSolo ? 0.82 : Math.min(0.45, 0.78 / Math.sqrt(voices.length));
             const nodesBefore = activeFallbackNodes.length;
             const segRemDurSec = Math.max(0.1, (seg.durationSec / speedMultiplier) - segOffsetSec);
 
             evictVinylHqCache(seg.index);
-            void prefetchVinylHq(chimeraSeq, seg.index + 1, 2, optFemale);
+            void prefetchVinylHq(chimeraSeq, seg.index + 1, 2, optFemale, isSolo);
 
-            const hqKey = getVinylSegCacheKey(seg, optFemale, jumpInt);
+            const hqKey = getVinylSegCacheKey(seg, optFemale, jumpInt, isSolo);
             const hqEntry = hqKey ? vinylHqCache.get(hqKey) : null;
 
             if (hqEntry && hqEntry.audioBuffer) {
@@ -2857,11 +2918,11 @@
                         child: 0
                     };
                     playFn(v.notes || [], effectiveBpm, voiceBody, segOffsetSec, {
-                        panValue: v.pan || 0,
+                        panValue: isSolo ? 0 : (v.pan || 0),
                         gainScale: gainPerVoice,
                         jumpIntensity: jumpInt,
                         startAtTime: segCtxStart,
-                        isChord: true,
+                        isChord: !isSolo,
                         voiceIdx: vIdx
                     });
                 }
@@ -2936,7 +2997,7 @@
             return await playVinylChordsPlan(chimeraSeq, options, callbacks);
         }
 
-        if (chimeraSeq.mode === 'chord' && Array.isArray(chimeraSeq.chordVoices) && chimeraSeq.chordVoices.length > 1) {
+        if (!options.solo && chimeraSeq.mode === 'chord' && Array.isArray(chimeraSeq.chordVoices) && chimeraSeq.chordVoices.length > 1) {
             return await playChordPlan(chimeraSeq, options, callbacks);
         }
 
