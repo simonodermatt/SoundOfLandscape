@@ -764,6 +764,70 @@ window.closePanoModal = function() {
 
 window.panoAnatomyControllers = window.panoAnatomyControllers || {};
 window.vinylAnatomyController = window.vinylAnatomyController || null;
+window._voxViewMode = window._voxViewMode || 'solo'; // 'solo' | 'chor'
+
+window._setVoxViewMode = function(mode, canvasId, panoId) {
+    window._voxViewMode = (mode === 'chor') ? 'chor' : 'solo';
+    const canvas = document.getElementById(canvasId);
+    if (canvas) {
+        canvas.style.height = (window._voxViewMode === 'chor') ? '420px' : '260px';
+    }
+    const ctrl = panoId ? window.panoAnatomyControllers[panoId] : window.vinylAnatomyController;
+    if (ctrl && typeof ctrl.resize === 'function') {
+        ctrl.resize();
+    }
+    const scope = panoId ? `pano-${panoId}` : 'vinyl';
+    document.querySelectorAll(`[data-vox-scope="${scope}"][data-vox-mode]`).forEach(btn => {
+        const active = btn.getAttribute('data-vox-mode') === window._voxViewMode;
+        btn.style.background = active ? '#FF6600' : '#14171c';
+        btn.style.color = active ? '#111111' : '#d4d4d8';
+        btn.style.borderColor = active ? '#FF6600' : '#333333';
+    });
+};
+
+window._ensureVoxPanelMarkup = function(opts) {
+    const { panel, canvasId, hudId, panoId } = opts;
+    if (!panel) return null;
+    const scope = panoId ? `pano-${panoId}` : 'vinyl';
+    const mode = window._voxViewMode || 'solo';
+    const canvasH = mode === 'chor' ? '420px' : '260px';
+    const playCall = panoId
+        ? `if(window.playJodelPanoAudio) window.playJodelPanoAudio('${panoId}');`
+        : `if(window.playJodelVinyl) window.playJodelVinyl();`;
+    const voicePct = panoId
+        ? (document.getElementById(`lbl-voice-${panoId}`)?.innerText || '25%')
+        : (document.getElementById('lbl_vinyl_voice_val')?.innerText || '25%');
+    const jumpPct = panoId
+        ? (document.getElementById(`lbl-jump-${panoId}`)?.innerText || '70%')
+        : (document.getElementById('lbl_vinyl_jump_val')?.innerText || '70%');
+
+    panel.innerHTML = `
+        <div style="background:#0d0f13; border:1px solid #2b2f36; padding:10px; color:#e5e0d8; font-family:ui-monospace, SFMono-Regular, Menlo, monospace;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid #23272e;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <span style="width:7px; height:7px; background:#FF6600; display:inline-block;"></span>
+                    <span style="font-size:11px; font-weight:bold; letter-spacing:0.06em;">[ VOX // CHIMERA ]</span>
+                </div>
+                <div id="${hudId}" style="font-size:11px; font-weight:bold; color:#00BFFF;">BEREIT</div>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;">
+                <div style="display:flex; align-items:center; gap:5px;">
+                    <button type="button" data-vox-scope="${scope}" data-vox-mode="solo" onclick="window._setVoxViewMode('solo', '${canvasId}', ${panoId ? `'${panoId}'` : 'null'})" style="padding:3px 9px; border:1px solid ${mode === 'solo' ? '#FF6600' : '#333333'}; background:${mode === 'solo' ? '#FF6600' : '#14171c'}; color:${mode === 'solo' ? '#111111' : '#d4d4d8'}; font-size:10px; font-weight:bold; cursor:pointer;">SOLO</button>
+                    <button type="button" data-vox-scope="${scope}" data-vox-mode="chor" onclick="window._setVoxViewMode('chor', '${canvasId}', ${panoId ? `'${panoId}'` : 'null'})" style="padding:3px 9px; border:1px solid ${mode === 'chor' ? '#FF6600' : '#333333'}; background:${mode === 'chor' ? '#FF6600' : '#14171c'}; color:${mode === 'chor' ? '#111111' : '#d4d4d8'}; font-size:10px; font-weight:bold; cursor:pointer;">CHOR</button>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; font-size:10px; color:#a1a1aa;">
+                    <span>M↔F: <strong style="color:#e5e0d8;">${voicePct}</strong></span>
+                    <span>SPRUNG: <strong style="color:#e5e0d8;">${jumpPct}</strong></span>
+                    <button type="button" onclick="${playCall}" style="padding:4px 9px; background:#FF6600; color:#111111; border:1px solid #000000; font-size:10px; font-weight:bold; cursor:pointer;">▶ JODEL</button>
+                </div>
+            </div>
+
+            <canvas id="${canvasId}" style="width:100%; height:${canvasH}; display:block; border:1px solid #262a31; background:#070b10;"></canvas>
+        </div>
+    `;
+    return document.getElementById(canvasId);
+};
 
 window._getChimeraAnatomyState = function(panoIdOverride) {
     if (!window.ChimeraJodelBridge) return null;
@@ -776,84 +840,46 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
     const defaultBody = typeof window.ChimeraJodelBridge.getCurrentBody === 'function'
         ? window.ChimeraJodelBridge.getCurrentBody()
         : { female: 0.25, child: 0 };
-
-    const activeFaces = typeof window.ChimeraJodelBridge.getChoirFaces === 'function'
-        ? window.ChimeraJodelBridge.getChoirFaces()
+    const bridgePlaying = Boolean(status && status.playing);
+    const nowSec = performance.now() / 1000;
+    const synthTeleFn = typeof window.ChimeraJodelBridge.getSynthTelemetryForVoice === 'function'
+        ? window.ChimeraJodelBridge.getSynthTelemetryForVoice
         : null;
-    if (Array.isArray(activeFaces) && activeFaces.length > 1) {
+
+    const enrichFace = (face) => {
+        const fBody = face.body || defaultBody;
+        const female = Number.isFinite(fBody.female) ? fBody.female : defaultBody.female;
+        const vowel = face.vowel || (face.kind === 'peak' ? 'i' : 'o');
+        const f0Hz = face.f0Hz || 0;
+        const isPlaying = Boolean(face.playing && bridgePlaying);
+        let tele = face.telemetry || null;
+        if ((!tele || !tele.t || !Array.isArray(tele.t.pressureRms)) && synthTeleFn) {
+            tele = synthTeleFn(female, vowel, f0Hz > 30 ? f0Hz : (face.kind === 'peak' ? 392 : 196), isPlaying, nowSec);
+        }
         return {
-            telemetry: null,
-            body: defaultBody,
-            sampleRate,
-            faces: activeFaces
+            ...face,
+            body: fBody,
+            sampleRate: face.sampleRate || sampleRate,
+            vowel,
+            playing: isPlaying,
+            telemetry: tele
         };
-    }
+    };
 
     const pid = panoIdOverride !== undefined
         ? panoIdOverride
         : (window.currentOpenPano ? window.currentOpenPano.id : null);
-    const s = pid && window.activeSynth ? window.activeSynth[pid] : null;
-    if (pid && s && s.mode === 'chord') {
-        const seq = window.panoJodelSequences ? window.panoJodelSequences[pid] : null;
-        if (seq && seq.mode === 'chord' && Array.isArray(seq.chordVoices) && seq.chordVoices.length > 1) {
-            return {
-                telemetry: null,
-                body: defaultBody,
-                sampleRate,
-                faces: seq.chordVoices.map(v => ({
-                    telemetry: null,
-                    body: v.body || defaultBody,
-                    sampleRate,
-                    syllableLabel: v.syllableLabel,
-                    vowel: v.vowel,
-                    kind: v.kind,
-                    f0Hz: v.f0Hz,
-                    playing: false
-                }))
-            };
+
+    const hudEl = pid
+        ? document.getElementById(`pano-vox-hud-${pid}`)
+        : document.getElementById('vinyl-vox-hud');
+
+    const updateHud = (textStr) => {
+        if (hudEl && hudEl.dataset.lastHud !== textStr) {
+            hudEl.dataset.lastHud = textStr;
+            hudEl.textContent = textStr;
         }
-        const daten = window.panoDataCache ? window.panoDataCache[pid] : null;
-        let kurve = daten && daten.kurve_y;
-        if (!kurve && daten && daten.kurve_y_array) {
-            try {
-                const raw = typeof daten.kurve_y_array === 'string' ? JSON.parse(daten.kurve_y_array) : daten.kurve_y_array;
-                kurve = raw.map(pt => (typeof pt === 'object' && pt !== null) ? Number(pt.y) : Number(pt));
-            } catch (_) {}
-        }
-        if (Array.isArray(kurve) && kurve.length > 0 && typeof window.findePunkte === 'function') {
-            const pCount = (s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4;
-            const vCount = (s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2;
-            const peaks = window.findePunkte(kurve, pCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'gipfel')
-                .map(p => ({ ...p, kind: 'peak' }));
-            const valleys = window.findePunkte(kurve, vCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'tal')
-                .map(p => ({ ...p, kind: 'valley' }));
-            const all = peaks.concat(valleys).sort((a, b) => a.x - b.x).slice(0, 6);
-            if (all.length > 1) {
-                const baseVc = s.voiceCharacter !== undefined ? s.voiceCharacter : defaultBody.female;
-                return {
-                    telemetry: null,
-                    body: defaultBody,
-                    sampleRate,
-                    faces: all.map((p, idx) => {
-                        const isPeak = p.kind === 'peak';
-                        const fMorph = isPeak
-                            ? Math.min(0.98, Math.max(0.45, baseVc + 0.25))
-                            : Math.max(0.02, Math.min(0.55, baseVc - 0.22));
-                        const vowel = isPeak ? (idx % 2 === 0 ? 'i' : 'e') : (idx % 2 === 0 ? 'o' : 'u');
-                        return {
-                            telemetry: null,
-                            body: { female: fMorph, child: 0 },
-                            sampleRate,
-                            syllableLabel: `/${vowel}/ ${isPeak ? 'FALSETT' : 'BRUST'}`,
-                            vowel,
-                            kind: p.kind,
-                            playing: false
-                        };
-                    })
-                };
-            }
-        }
-    }
+    };
 
     const rawTele = typeof window.ChimeraJodelBridge.getRawTelemetry === 'function'
         ? window.ChimeraJodelBridge.getRawTelemetry()
@@ -865,21 +891,142 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
         ? window.ChimeraJodelBridge.getCurrentSyllableLabel()
         : '';
 
-    return {
+    const activeFaces = typeof window.ChimeraJodelBridge.getChoirFaces === 'function'
+        ? window.ChimeraJodelBridge.getChoirFaces()
+        : null;
+
+    if (window._voxViewMode === 'chor') {
+        let chorList = null;
+        if (Array.isArray(activeFaces) && activeFaces.length > 1) {
+            chorList = activeFaces;
+        } else if (pid === null && window.vinylJodelSequence && Array.isArray(window.vinylJodelSequence.chordSegments) && window.vinylJodelSequence.chordSegments.length > 0) {
+            const seg0 = window.vinylJodelSequence.chordSegments[0];
+            if (seg0 && Array.isArray(seg0.chordVoices) && seg0.chordVoices.length > 1) {
+                chorList = seg0.chordVoices.map(v => ({
+                    telemetry: null,
+                    body: v.body || defaultBody,
+                    sampleRate,
+                    syllableLabel: v.syllableLabel,
+                    vowel: v.vowel,
+                    kind: v.kind,
+                    f0Hz: v.f0Hz,
+                    playing: false
+                }));
+            }
+        } else if (pid) {
+            const s = window.activeSynth ? window.activeSynth[pid] : null;
+            const seq = window.panoJodelSequences ? window.panoJodelSequences[pid] : null;
+            if (seq && seq.mode === 'chord' && Array.isArray(seq.chordVoices) && seq.chordVoices.length > 1) {
+                chorList = seq.chordVoices.map(v => ({
+                    telemetry: null,
+                    body: v.body || defaultBody,
+                    sampleRate,
+                    syllableLabel: v.syllableLabel,
+                    vowel: v.vowel,
+                    kind: v.kind,
+                    f0Hz: v.f0Hz,
+                    playing: false
+                }));
+            } else {
+                const daten = window.panoDataCache ? window.panoDataCache[pid] : null;
+                let kurve = daten && daten.kurve_y;
+                if (!kurve && daten && daten.kurve_y_array) {
+                    try {
+                        const raw = typeof daten.kurve_y_array === 'string' ? JSON.parse(daten.kurve_y_array) : daten.kurve_y_array;
+                        kurve = raw.map(pt => (typeof pt === 'object' && pt !== null) ? Number(pt.y) : Number(pt));
+                    } catch (_) {}
+                }
+                if (Array.isArray(kurve) && kurve.length > 0 && typeof window.findePunkte === 'function' && s) {
+                    const pCount = (s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4;
+                    const vCount = (s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2;
+                    const peaks = window.findePunkte(kurve, pCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'gipfel')
+                        .map(p => ({ ...p, kind: 'peak' }));
+                    const valleys = window.findePunkte(kurve, vCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'tal')
+                        .map(p => ({ ...p, kind: 'valley' }));
+                    const all = peaks.concat(valleys).sort((a, b) => a.x - b.x).slice(0, 6);
+                    if (all.length > 1) {
+                        const baseVc = s.voiceCharacter !== undefined ? s.voiceCharacter : defaultBody.female;
+                        chorList = all.map((p, idx) => {
+                            const isPeak = p.kind === 'peak';
+                            const fMorph = isPeak
+                                ? Math.min(0.98, Math.max(0.45, baseVc + 0.25))
+                                : Math.max(0.02, Math.min(0.55, baseVc - 0.22));
+                            const vowel = isPeak ? (idx % 2 === 0 ? 'i' : 'e') : (idx % 2 === 0 ? 'o' : 'u');
+                            return {
+                                telemetry: null,
+                                body: { female: fMorph, child: 0 },
+                                sampleRate,
+                                syllableLabel: `/${vowel}/ ${isPeak ? 'FALSETT' : 'BRUST'}`,
+                                vowel,
+                                kind: p.kind,
+                                f0Hz: isPeak ? 440 : 196,
+                                playing: false
+                            };
+                        });
+                    }
+                }
+            }
+        }
+        if (chorList && chorList.length > 1) {
+            const enriched = chorList.slice(0, 6).map(enrichFace);
+            updateHud(bridgePlaying ? `CHOR AKTIV · ${enriched.length} STIMMEN` : `CHOR BEREIT · ${enriched.length} STIMMEN`);
+            return { telemetry: null, body: defaultBody, sampleRate, faces: enriched };
+        }
+    }
+
+    // Solo / Lead Focus (zeigt aktive Stimme mit Partikelstrom & Druckfeld)
+    let leadFace = null;
+    if (Array.isArray(activeFaces) && activeFaces.length > 0) {
+        leadFace = activeFaces.find(f => f.kind === 'peak' && f.playing) || activeFaces[activeFaces.length - 1] || activeFaces[0];
+    } else if (pid === null && window.vinylJodelSequence && Array.isArray(window.vinylJodelSequence.chordSegments) && window.vinylJodelSequence.chordSegments.length > 0) {
+        const seg0 = window.vinylJodelSequence.chordSegments[0];
+        const v0 = (seg0.chordVoices && (seg0.chordVoices[seg0.chordVoices.length - 1] || seg0.chordVoices[0])) || null;
+        if (v0) {
+            leadFace = {
+                body: v0.body || defaultBody,
+                vowel: v0.vowel,
+                kind: v0.kind,
+                f0Hz: v0.f0Hz,
+                syllableLabel: v0.syllableLabel,
+                playing: false
+            };
+        }
+    }
+
+    const soloVowel = (stepMeta && stepMeta.vowel) || (leadFace && leadFace.vowel) || 'o';
+    const soloKind = (stepMeta && stepMeta.kind) || (leadFace && leadFace.kind) || 'valley';
+    const soloF0 = (rawTele && rawTele.t && rawTele.t.f0 > 30)
+        ? rawTele.t.f0
+        : ((stepMeta && stepMeta.f0Hz) || (leadFace && leadFace.f0Hz) || 0);
+    const soloPlaying = Boolean(bridgePlaying && (stepMeta ? stepMeta.playing : (leadFace ? leadFace.playing : true)));
+    const soloBody = (leadFace && leadFace.body) ? leadFace.body : defaultBody;
+    const soloLabel = syllableLabel || (leadFace && leadFace.syllableLabel) || `/${soloVowel}/ ${soloKind === 'peak' ? 'FALSETT' : 'BRUST'}`;
+
+    const faceObj = enrichFace({
         telemetry: rawTele,
-        body: defaultBody,
+        body: soloBody,
         sampleRate,
-        syllableLabel,
-        faces: [{
-            telemetry: rawTele,
-            body: defaultBody,
-            sampleRate,
-            syllableLabel,
-            vowel: stepMeta ? stepMeta.vowel : undefined,
-            kind: stepMeta ? stepMeta.kind : undefined,
-            f0Hz: stepMeta ? stepMeta.f0Hz : 0,
-            playing: Boolean(stepMeta ? stepMeta.playing : (status && status.playing))
-        }]
+        syllableLabel: soloLabel,
+        vowel: soloVowel,
+        kind: soloKind,
+        f0Hz: soloF0,
+        playing: soloPlaying
+    });
+
+    if (soloPlaying && soloF0 > 30) {
+        updateHud(`♪ ${Math.round(soloF0)} HZ · ${soloLabel.toUpperCase()}`);
+    } else if (soloPlaying) {
+        updateHud(`♪ SINGT · ${soloLabel.toUpperCase()}`);
+    } else {
+        updateHud(`BEREIT · M↔F ${Math.round((defaultBody.female || 0.25) * 100)}%`);
+    }
+
+    return {
+        telemetry: faceObj.telemetry,
+        body: faceObj.body,
+        sampleRate,
+        syllableLabel: faceObj.syllableLabel,
+        faces: [faceObj]
     };
 };
 
@@ -890,19 +1037,16 @@ window._mountSafeAnatomyCanvas = async function(canvas, wasmSource, getState) {
     if (!canvas._origGetBoundingClientRect && typeof canvas.getBoundingClientRect === 'function') {
         const origRect = canvas.getBoundingClientRect.bind(canvas);
         canvas._origGetBoundingClientRect = origRect;
-        // Backing-Pixel auf <= 760x250 begrenzen, damit der Glow-Shader flüssig bei ~60 FPS bleibt
+        // Backing-Pixel vernünftig deckeln (CSS-Größe bleibt >= 220px hoch, damit compact-Mode nicht auf scale=1 schrumpft)
         canvas.getBoundingClientRect = () => {
             const r = origRect();
-            const dpr = Math.min(2, window.devicePixelRatio || 1);
-            const maxCssW = Math.max(240, Math.round(760 / dpr));
-            const maxCssH = Math.max(120, Math.round(250 / dpr));
             const rawW = r.width || canvas.clientWidth || 320;
-            const rawH = r.height || canvas.clientHeight || 200;
-            const scale = Math.min(1, maxCssW / Math.max(1, rawW), maxCssH / Math.max(1, rawH));
+            const rawH = Math.max(220, r.height || canvas.clientHeight || 260);
+            const scale = Math.min(1, 920 / Math.max(1, rawW), 520 / Math.max(1, rawH));
             return {
                 top: r.top, left: r.left, right: r.right, bottom: r.bottom, x: r.x, y: r.y,
-                width: Math.max(120, Math.round(rawW * scale)),
-                height: Math.max(120, Math.round(rawH * scale))
+                width: Math.max(200, Math.round(rawW * scale)),
+                height: Math.max(220, Math.round(rawH * scale))
             };
         };
     }
@@ -911,6 +1055,9 @@ window._mountSafeAnatomyCanvas = async function(canvas, wasmSource, getState) {
 
 window._getChimeraWasmSource = async function() {
     if (!window.ChimeraJodelBridge) return null;
+    if (typeof window.ChimeraJodelBridge.init === 'function') {
+        try { await window.ChimeraJodelBridge.init(); } catch (_) {}
+    }
     if (typeof window.ChimeraJodelBridge.getWasmBuffer === 'function') {
         const buf = window.ChimeraJodelBridge.getWasmBuffer();
         if (buf) return buf;
@@ -924,22 +1071,28 @@ window._getChimeraWasmSource = async function() {
 };
 
 window.startPanoAnatomyView = async function(panoId) {
-    const canvas = document.getElementById(`anatomy-canvas-${panoId}`);
+    const panel = document.getElementById(`vox-pano-panel-${panoId}`);
     const btn = document.getElementById(`btn-vox-toggle-${panoId}`);
-    if (!canvas) return null;
+    if (!panel) return null;
 
-    canvas.style.display = 'block';
+    panel.style.display = 'block';
     if (btn) {
         btn.style.background = '#FF6600';
         btn.style.color = '#1a1a1a';
     }
 
-    if (window.panoAnatomyControllers[panoId]) {
+    if (window.panoAnatomyControllers[panoId] && document.getElementById(`anatomy-canvas-${panoId}`)) {
         window.panoAnatomyControllers[panoId].resize();
         return window.panoAnatomyControllers[panoId];
     }
 
-    if (!window.ChimeraAnatomy || typeof window.ChimeraAnatomy.mountAnatomyCanvas !== 'function') {
+    const canvas = window._ensureVoxPanelMarkup({
+        panel,
+        canvasId: `anatomy-canvas-${panoId}`,
+        hudId: `pano-vox-hud-${panoId}`,
+        panoId
+    });
+    if (!canvas || !window.ChimeraAnatomy || typeof window.ChimeraAnatomy.mountAnatomyCanvas !== 'function') {
         return null;
     }
 
@@ -960,17 +1113,18 @@ window.startPanoAnatomyView = async function(panoId) {
 };
 
 window.togglePanoAnatomyView = async function(panoId, forceShow) {
-    const canvas = document.getElementById(`anatomy-canvas-${panoId}`);
+    const panel = document.getElementById(`vox-pano-panel-${panoId}`);
     const btn = document.getElementById(`btn-vox-toggle-${panoId}`);
-    if (!canvas) return;
+    if (!panel) return;
 
-    const currentlyVisible = canvas.style.display === 'block';
+    const currentlyVisible = panel.style.display === 'block';
     const shouldShow = (typeof forceShow === 'boolean') ? forceShow : !currentlyVisible;
 
     if (shouldShow) {
         await window.startPanoAnatomyView(panoId);
     } else {
-        canvas.style.display = 'none';
+        panel.style.display = 'none';
+        panel.innerHTML = '';
         if (btn) {
             btn.style.background = '';
             btn.style.color = '';
@@ -983,9 +1137,9 @@ window.togglePanoAnatomyView = async function(panoId, forceShow) {
 };
 
 window.startVinylAnatomyView = async function() {
-    const canvas = document.getElementById('vinyl-anatomy-canvas');
-    if (!canvas) return null;
-    canvas.style.display = 'block';
+    const panel = document.getElementById('vinyl-vox-panel');
+    if (!panel) return null;
+    panel.style.display = 'block';
 
     const btn = document.getElementById('btn-vinyl-vox-toggle');
     if (btn) {
@@ -993,12 +1147,18 @@ window.startVinylAnatomyView = async function() {
         btn.style.color = '#1a1a1a';
     }
 
-    if (window.vinylAnatomyController) {
+    if (window.vinylAnatomyController && document.getElementById('vinyl-anatomy-canvas')) {
         window.vinylAnatomyController.resize();
         return window.vinylAnatomyController;
     }
 
-    if (!window.ChimeraAnatomy || typeof window.ChimeraAnatomy.mountAnatomyCanvas !== 'function') {
+    const canvas = window._ensureVoxPanelMarkup({
+        panel,
+        canvasId: 'vinyl-anatomy-canvas',
+        hudId: 'vinyl-vox-hud',
+        panoId: null
+    });
+    if (!canvas || !window.ChimeraAnatomy || typeof window.ChimeraAnatomy.mountAnatomyCanvas !== 'function') {
         return null;
     }
 
@@ -1019,17 +1179,18 @@ window.startVinylAnatomyView = async function() {
 };
 
 window.toggleVinylAnatomyView = async function(forceShow) {
-    const canvas = document.getElementById('vinyl-anatomy-canvas');
+    const panel = document.getElementById('vinyl-vox-panel');
     const btn = document.getElementById('btn-vinyl-vox-toggle');
-    if (!canvas) return;
+    if (!panel) return;
 
-    const currentlyVisible = canvas.style.display === 'block';
+    const currentlyVisible = panel.style.display === 'block';
     const shouldShow = (typeof forceShow === 'boolean') ? forceShow : !currentlyVisible;
 
     if (shouldShow) {
         await window.startVinylAnatomyView();
     } else {
-        canvas.style.display = 'none';
+        panel.style.display = 'none';
+        panel.innerHTML = '';
         if (btn) {
             btn.style.background = '';
             btn.style.color = '';
@@ -1046,8 +1207,9 @@ window.stopAllAnatomyViews = function() {
         try { window.panoAnatomyControllers[id].destroy(); } catch (e) {}
     });
     window.panoAnatomyControllers = {};
-    document.querySelectorAll('[id^="anatomy-canvas-"]').forEach(c => {
-        c.style.display = 'none';
+    document.querySelectorAll('[id^="vox-pano-panel-"]').forEach(p => {
+        p.style.display = 'none';
+        p.innerHTML = '';
     });
     document.querySelectorAll('[id^="btn-vox-toggle-"], #btn-vinyl-vox-toggle').forEach(btn => {
         btn.style.background = '';
@@ -1058,9 +1220,10 @@ window.stopAllAnatomyViews = function() {
         try { window.vinylAnatomyController.destroy(); } catch (e) {}
         window.vinylAnatomyController = null;
     }
-    const vinylAnatomy = document.getElementById('vinyl-anatomy-canvas');
-    if (vinylAnatomy) {
-        vinylAnatomy.style.display = 'none';
+    const vinylVox = document.getElementById('vinyl-vox-panel');
+    if (vinylVox) {
+        vinylVox.style.display = 'none';
+        vinylVox.innerHTML = '';
     }
 };
 
@@ -1119,7 +1282,6 @@ window.getPopupHTML = function(pano) {
                 ${containerMediaHTML}
                 <canvas id="canvas_${pano.id}" class="punktOverlay"></canvas>
                 <canvas id="prism-image-overlay-${pano.id}" class="punktOverlay" style="z-index:3;"></canvas>
-                <canvas id="anatomy-canvas-${pano.id}" class="anatomyOverlay" style="display:none; position:absolute; inset:0; width:100%; height:100%; z-index:4; background:#09090b; pointer-events:none;"></canvas>
             </div>
 
             <div class="view-toggle-container" style="display:flex; align-items:center; justify-content:${isRelief ? 'flex-end' : 'space-between'}; gap:8px;">
@@ -1205,6 +1367,7 @@ window.getPopupHTML = function(pano) {
                 <button type="button" class="icon-btn" id="save-btn-${pano.id}" title="${escapeUiHtml(t.hint_save || 'Save')}" onclick="window.savePreset('${pano.id}')">⚑</button>
             </div>
 
+            <div id="vox-pano-panel-${pano.id}" style="display:none; margin-top:8px;"></div>
             <div id="prism-pano-panel-${pano.id}" style="display:none; margin-top:8px;"></div>
 
             <div class="chimera-voice-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
@@ -1634,7 +1797,7 @@ window.jodelComposeVinyl = async function() {
         if (window.vinylJodelSequence) {
             btnJodel.style.background = "#FF6600";
             btnJodel.style.color = "#1a1a1a";
-            btnJodel.innerHTML = window.JODEL_ICONS.gen;
+            btnJodel.innerHTML = originalText;
         } else {
             btnJodel.innerHTML = originalText;
             btnJodel.setAttribute('style', originalStyle);
@@ -2049,9 +2212,6 @@ window.playJodelVinyl = async function() {
             onComplete: () => {
                 if (typeof window.stopVinylRotation === 'function') {
                     window.stopVinylRotation();
-                }
-                if (typeof window.stopAllAnatomyViews === 'function') {
-                    window.stopAllAnatomyViews();
                 }
                 window.vinylIsPlaying = false;
                 window.isPlayingJodelVinyl = false;

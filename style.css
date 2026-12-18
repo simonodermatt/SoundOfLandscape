@@ -471,8 +471,8 @@ select {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    min-width: 210px;
-    flex: 1;
+    min-width: 240px;
+    flex: 1 1 260px;
 }
 
 #vinyl-controls {
@@ -498,13 +498,20 @@ select {
     #vinyl-menu > div:nth-child(2) {
         order: 3;
     }
-    #vinyl-menu > div:nth-child(4) {
+    #vinyl-menu > #vinyl-vox-panel {
         order: 4;
+    }
+    #vinyl-menu > #vinyl-prism-panel {
+        order: 5;
+    }
+    #vinyl-menu > div:last-child {
+        order: 6;
     }
     .vinyl-top-row .fader-box {
         height: 145px !important;
     }
     .vinyl-side-params {
+        flex: 1 0 100%;
         min-width: 0;
         width: 100%;
     }
@@ -580,14 +587,20 @@ select {
         margin-top: 2px;
         margin-bottom: 10px;
     }
-    #pano-synth-host .popup-content > .chimera-voice-bar {
+    #pano-synth-host .popup-content > [id^="vox-pano-panel-"] {
         order: 6;
     }
-    #pano-synth-host .popup-content > .synth-layout-container {
+    #pano-synth-host .popup-content > [id^="prism-pano-panel-"] {
         order: 7;
     }
-    #pano-synth-host .popup-content > .presets-section {
+    #pano-synth-host .popup-content > .chimera-voice-bar {
         order: 8;
+    }
+    #pano-synth-host .popup-content > .synth-layout-container {
+        order: 9;
+    }
+    #pano-synth-host .popup-content > .presets-section {
+        order: 10;
     }
 }
 
