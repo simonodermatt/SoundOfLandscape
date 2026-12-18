@@ -1,4 +1,4 @@
-// lang.js - Mehrsprachigkeit für den Panorama Synthesizer (Supabase REST)
+// lang.js - Mehrsprachigkeit für den Panorama Synthesizer (Supabase REST + Offline-Cache)
 
 // Globales text-Objekt für synchrone Kompatibilität in der gesamten App
 window.text = {
@@ -12,9 +12,38 @@ window.text = {
 };
 var text = window.text;
 
+const OFFLINE_TRANSLATIONS_KEY = 'sol_offline_translations_v1';
+
+function applyTranslationRows(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return false;
+    const supportedLangs = ['de', 'fr', 'it', 'en', 'uk', 'ru', 'es'];
+
+    supportedLangs.forEach(lang => {
+        if (!window.text[lang]) {
+            window.text[lang] = {};
+        }
+    });
+
+    rows.forEach(row => {
+        const key = row && row.key_name;
+        if (!key) return;
+
+        supportedLangs.forEach(lang => {
+            if (row[lang] !== undefined && row[lang] !== null) {
+                window.text[lang][key] = row[lang];
+            }
+        });
+    });
+
+    if (typeof window.changeLanguage === 'function') {
+        window.changeLanguage(window.currentLang || 'de');
+    }
+    return true;
+}
+
 /**
  * Lädt alle Übersetzungen asynchron aus der Supabase REST API
- * und mappt sie in die Struktur text[lang][key_name].
+ * und fällt im Offline-Fall auf localStorage zurück.
  */
 window.loadTranslations = async function() {
     const sbUrl = (typeof SUPABASE_URL !== 'undefined') ? SUPABASE_URL : (window.SUPABASE_URL || "https://hdwbfkukcmrddrkrghiy.supabase.co");
@@ -35,32 +64,23 @@ window.loadTranslations = async function() {
         }
 
         const rows = await res.json();
-        const supportedLangs = ['de', 'fr', 'it', 'en', 'uk', 'ru', 'es'];
+        try {
+            localStorage.setItem(OFFLINE_TRANSLATIONS_KEY, JSON.stringify(rows));
+        } catch (_) {}
 
-        supportedLangs.forEach(lang => {
-            if (!window.text[lang]) {
-                window.text[lang] = {};
-            }
-        });
-
-        rows.forEach(row => {
-            const key = row.key_name;
-            if (!key) return;
-
-            supportedLangs.forEach(lang => {
-                if (row[lang] !== undefined && row[lang] !== null) {
-                    window.text[lang][key] = row[lang];
-                }
-            });
-        });
-
-        // Falls die UI bereits initialisiert wurde, Sprachelemente aktualisieren
-        if (typeof window.changeLanguage === 'function') {
-            window.changeLanguage(window.currentLang || 'de');
-        }
-
+        applyTranslationRows(rows);
         return window.text;
     } catch (err) {
+        try {
+            const cachedRaw = localStorage.getItem(OFFLINE_TRANSLATIONS_KEY);
+            if (cachedRaw) {
+                const cachedRows = JSON.parse(cachedRaw);
+                if (applyTranslationRows(cachedRows)) {
+                    console.info("[Offline] Übersetzungen aus lokalem Cache geladen.");
+                    return window.text;
+                }
+            }
+        } catch (_) {}
         console.error("Fehler beim Laden der Übersetzungen aus Supabase:", err);
         return window.text;
     }
