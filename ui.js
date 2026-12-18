@@ -1397,13 +1397,19 @@ window.generateVinyl = async function() {
     }
 };
 
-window.renderPanoHqCache = async function(panoId) {
+window._panoHqRenderPromises = window._panoHqRenderPromises || {};
+
+window.renderPanoHqCache = async function(panoId, opts) {
+    const silent = Boolean(opts && opts.silent);
     const btn = document.getElementById(`btn-hq-wasm-${panoId}`);
     if (!window.ChimeraJodelBridge || typeof window.ChimeraJodelBridge.renderHqToCache !== 'function') {
-        alert('Chimera HQ-Renderer ist nicht verfügbar.');
+        if (!silent) alert('Chimera HQ-Renderer ist nicht verfügbar.');
         return;
     }
     if (btn && btn.dataset.rendering === '1') {
+        if (silent) {
+            return window._panoHqRenderPromises[panoId] || Promise.resolve();
+        }
         window.ChimeraJodelBridge.cancelHqRender();
         return;
     }
@@ -1429,43 +1435,54 @@ window.renderPanoHqCache = async function(panoId) {
         btn.style.color = '#FF6600';
     }
 
-    try {
-        await window.ChimeraJodelBridge.renderHqToCache(sequence, {
-            body: { female: activeVoice, child: 0 }
-        }, (progress) => {
-            const pct = Math.min(100, Math.round((progress || 0) * 100));
-            if (btn) btn.innerText = `HQ ${pct}%`;
-            if (typeof window.setTelemetryState === 'function') {
-                window.setTelemetryState(`STATUS: HQ RENDER // ${pct}%`, 'ENGINE: CHIMERA WASM');
+    const renderPromise = (async () => {
+        try {
+            await window.ChimeraJodelBridge.renderHqToCache(sequence, {
+                body: { female: activeVoice, child: 0 }
+            }, (progress) => {
+                const pct = Math.min(100, Math.round((progress || 0) * 100));
+                if (btn) btn.innerText = `HQ ${pct}%`;
+                if (typeof window.setTelemetryState === 'function') {
+                    window.setTelemetryState(`STATUS: HQ RENDER // ${pct}%`, 'ENGINE: CHIMERA WASM');
+                }
+            });
+            if (btn) {
+                btn.dataset.rendering = '0';
+                btn.innerText = 'HQ ✓';
+                btn.style.background = '#FF6600';
+                btn.style.borderColor = '#FF6600';
+                btn.style.color = '#111111';
             }
-        });
-        if (btn) {
-            btn.dataset.rendering = '0';
-            btn.innerText = 'HQ ✓';
-            btn.style.background = '#FF6600';
-            btn.style.borderColor = '#FF6600';
-            btn.style.color = '#111111';
-        }
-        if (typeof window.setTelemetryState === 'function') {
-            window.setTelemetryState('STATUS: READY // HQ WASM CACHED', 'ENGINE: HQ CACHE');
-        }
-    } catch (e) {
-        if (btn) {
-            btn.dataset.rendering = '0';
-            btn.innerText = 'HQ WASM';
-            btn.style.background = '#1a1c20';
-            btn.style.borderColor = '#444';
-            btn.style.color = '#e5e0d8';
-        }
-        if (e && String(e.message || e).includes('abgebrochen')) {
             if (typeof window.setTelemetryState === 'function') {
-                window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+                window.setTelemetryState('STATUS: READY // HQ WASM CACHED', 'ENGINE: HQ CACHE');
             }
-            return;
+        } catch (e) {
+            if (btn) {
+                btn.dataset.rendering = '0';
+                btn.innerText = 'HQ WASM';
+                btn.style.background = '#1a1c20';
+                btn.style.borderColor = '#444';
+                btn.style.color = '#e5e0d8';
+            }
+            if (e && String(e.message || e).includes('abgebrochen')) {
+                if (typeof window.setTelemetryState === 'function') {
+                    window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+                }
+                return;
+            }
+            console.warn('HQ WASM Render Fehler:', e);
+            if (!silent) {
+                alert('HQ WASM Render fehlgeschlagen: ' + (e && e.message ? e.message : e));
+            }
+        } finally {
+            if (window._panoHqRenderPromises && window._panoHqRenderPromises[panoId] === renderPromise) {
+                delete window._panoHqRenderPromises[panoId];
+            }
         }
-        console.warn('HQ WASM Render Fehler:', e);
-        alert('HQ WASM Render fehlgeschlagen: ' + (e && e.message ? e.message : e));
-    }
+    })();
+
+    window._panoHqRenderPromises[panoId] = renderPromise;
+    return renderPromise;
 };
 
 window.panoJodelSequences = {};
@@ -1525,6 +1542,10 @@ window.jodelComposePano = async function(panoId) {
         btnJodel.style.color = "#1a1a1a";
         btnJodel.innerHTML = window.JODEL_ICONS.gen;
         btnJodel.disabled = false;
+
+        if (typeof window.renderPanoHqCache === 'function') {
+            void window.renderPanoHqCache(panoId, { silent: true });
+        }
     } catch (e) {
         console.error("Fehler bei Chimera-Jodel-Generierung:", e);
         alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
@@ -1601,6 +1622,9 @@ window.jodelComposeVinyl = async function() {
                 jumpIntensity: jumpVal,
                 title: 'Vinyl'
             });
+        }
+        if (window.vinylJodelSequence && typeof window.ChimeraJodelBridge.prefetchVinylHq === 'function') {
+            void window.ChimeraJodelBridge.prefetchVinylHq(window.vinylJodelSequence, 0, 2, voiceVal);
         }
     } catch (e) {
         console.error("Fehler bei Chimera Vinyl Jodel Generierung:", e);

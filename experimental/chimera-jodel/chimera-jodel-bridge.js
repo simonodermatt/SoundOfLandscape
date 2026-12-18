@@ -72,6 +72,12 @@
 
     const hqAudioCache = new Map();
     let activeHqJob = null;
+    const vinylHqCache = new Map();
+    const vinylHqInFlight = new Map();
+    const vinylHqJobs = new Set();
+    let vinylSeqCounter = 0;
+    let cachedJodelReverb = null;
+    let isPlayingVinylChords = false;
 
     let currentStepMeta = { vowel: 'o', kind: 'valley', f0Hz: 0, playing: false };
 
@@ -486,7 +492,15 @@
         activeHqJob = null;
     }
 
-    function runWorkerRenderPass(sampleRate, totalSec, gestures, cues, onProgress) {
+    function cancelVinylHqPrefetch() {
+        Array.from(vinylHqJobs).forEach(job => {
+            try { if (job && typeof job.cancel === 'function') job.cancel(); } catch (_) {}
+        });
+        vinylHqJobs.clear();
+        vinylHqInFlight.clear();
+    }
+
+    function createWorkerRenderPromise(sampleRate, totalSec, gestures, cues, bodyOverride, onProgress, onRegisterJob) {
         return new Promise((resolve, reject) => {
             if (typeof Worker !== 'function' || typeof Blob !== 'function' || !wasmModule) {
                 reject(new Error('Web Worker oder WASM nicht verfügbar.'));
@@ -536,7 +550,7 @@
                 '    var x = new WebAssembly.Instance(d.module, {}).exports;',
                 '    var sr = d.sampleRate || 32000;',
                 '    var h = x.engine_new(sr);',
-                '    if (d.body) x.engine_set_body(h, d.body.female || 0.25, d.body.child || 0);',
+                '    if (d.body) x.engine_set_body(h, typeof d.body.female === "number" ? d.body.female : 0.25, d.body.child || 0);',
                 '    var gn = writeGestures(x.memory.buffer, x.engine_records(h), d.gestures || []);',
                 '    x.engine_schedule(h, gn, 0.03, 1);',
                 '    var total = Math.max(1024, Math.ceil((d.seconds || 2.0) * sr));',
@@ -572,7 +586,7 @@
                 try { worker.terminate(); } catch (_) {}
                 try { URL.revokeObjectURL(blobUrl); } catch (_) {}
             };
-            activeHqJob = {
+            const job = {
                 cancel() {
                     if (done) return;
                     done = true;
@@ -581,6 +595,8 @@
                     reject(new Error('HQ-Render abgebrochen.'));
                 }
             };
+            if (typeof onRegisterJob === 'function') onRegisterJob(job);
+
             worker.onmessage = (ev) => {
                 const m = ev.data;
                 if (!m || done) return;
@@ -588,17 +604,20 @@
                     if (typeof onProgress === 'function') onProgress(m.progress);
                 } else if (m.type === 'done') {
                     done = true;
-                    activeHqJob = null;
+                    if (activeHqJob === job) activeHqJob = null;
+                    vinylHqJobs.delete(job);
                     cleanup();
                     resolve({ pcm: m.pcm, sampleRate: m.sampleRate });
                 } else if (m.type === 'error') {
                     done = true;
-                    activeHqJob = null;
+                    if (activeHqJob === job) activeHqJob = null;
+                    vinylHqJobs.delete(job);
                     cleanup();
                     reject(new Error(m.message || 'Worker HQ Fehler'));
                 } else if (m.type === 'cancelled') {
                     done = true;
-                    activeHqJob = null;
+                    if (activeHqJob === job) activeHqJob = null;
+                    vinylHqJobs.delete(job);
                     cleanup();
                     reject(new Error('HQ-Render abgebrochen.'));
                 }
@@ -606,7 +625,8 @@
             worker.onerror = (err) => {
                 if (done) return;
                 done = true;
-                activeHqJob = null;
+                if (activeHqJob === job) activeHqJob = null;
+                vinylHqJobs.delete(job);
                 cleanup();
                 reject(new Error(err && err.message ? err.message : 'Worker Fehler'));
             };
@@ -616,9 +636,131 @@
                 seconds: totalSec,
                 gestures,
                 cues,
-                body: null
+                body: bodyOverride || null
             });
         });
+    }
+
+    function runWorkerRenderPass(sampleRate, totalSec, gestures, cues, onProgress, bodyOverride) {
+        return createWorkerRenderPromise(sampleRate, totalSec, gestures, cues, bodyOverride, onProgress, job => {
+            activeHqJob = job;
+        });
+    }
+
+    function mixStereoVoicesToBuffer(ctx, voiceTracks, maxSamples, sampleRate) {
+        const audioBuf = ctx.createBuffer(2, Math.max(1, maxSamples), sampleRate);
+        const chL = audioBuf.getChannelData(0);
+        const chR = audioBuf.getChannelData(1);
+        const voiceScale = Math.min(0.65, 1.1 / Math.sqrt(Math.max(1, voiceTracks.length)));
+        for (const vt of voiceTracks) {
+            const angle = ((Math.max(-1, Math.min(1, vt.pan || 0)) + 1) * 0.25) * Math.PI;
+            const lGain = Math.cos(angle) * voiceScale;
+            const rGain = Math.sin(angle) * voiceScale;
+            for (let i = 0; i < vt.pcm.length; i++) {
+                chL[i] += vt.pcm[i] * lGain;
+                chR[i] += vt.pcm[i] * rGain;
+            }
+        }
+        return audioBuf;
+    }
+
+    function getVinylSegCacheKey(seg, femaleVal, jumpInt) {
+        if (!seg) return '';
+        const sid = seg.seqId !== undefined ? seg.seqId : 0;
+        const pid = seg.panoId || '';
+        const root = seg.rootMidi || 0;
+        const durCs = Math.round((seg.durationSec || 0) * 100);
+        return `${sid}|${seg.index}|${pid}|${root}|${durCs}|${Math.round((femaleVal ?? 0.25) * 100)}|${Math.round((jumpInt ?? 0.7) * 100)}`;
+    }
+
+    function evictVinylHqCache(centerIdx) {
+        for (const [k, entry] of vinylHqCache.entries()) {
+            if (entry && (entry.segIndex < centerIdx - 1 || entry.segIndex > centerIdx + 3)) {
+                vinylHqCache.delete(k);
+            }
+        }
+    }
+
+    function renderVinylSegmentToBuffer(seg, bodyFemale, jumpInt, chimeraSeq) {
+        if (!seg) return Promise.resolve(null);
+        const key = getVinylSegCacheKey(seg, bodyFemale, jumpInt);
+        if (vinylHqCache.has(key)) return Promise.resolve(vinylHqCache.get(key));
+        if (vinylHqInFlight.has(key)) return vinylHqInFlight.get(key);
+
+        const task = (async () => {
+            const ok = await ensureWasmCompiled();
+            if (!ok || !wasmModule || !mainExports) return null;
+            const voices = seg.chordVoices || [];
+            if (!voices.length) return null;
+
+            const baseBpm = (chimeraSeq && chimeraSeq.bpm) || 120;
+            const seqFemale = (chimeraSeq && chimeraSeq.body && Number.isFinite(chimeraSeq.body.female))
+                ? chimeraSeq.body.female
+                : currentVoiceMorph;
+            const femaleDelta = (Number.isFinite(bodyFemale) ? bodyFemale : seqFemale) - seqFemale;
+            const renderSr = LIGHT_RATE;
+            const ctx = getOrCreateAudioContext(null);
+
+            let maxSamples = 0;
+            const voiceTracks = [];
+            for (let vi = 0; vi < voices.length; vi++) {
+                const v = voices[vi];
+                const vBody = {
+                    female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) ?? seqFemale) + femaleDelta)),
+                    child: 0
+                };
+                const vPlan = callWasm('planSong', {
+                    notes: (v.notes || []).map(n => ({ midi: n.midi, beats: n.beats, syl: n.syl })),
+                    options: { body: vBody, bpm: baseBpm, t0: 0, vibrato: 36 }
+                });
+                const cues = computeVibratoCues(v.notes || [], baseBpm, jumpInt);
+                const pass = await createWorkerRenderPromise(
+                    renderSr,
+                    (vPlan.end || seg.durationSec || 2.0) + 0.25,
+                    vPlan.gestures || [],
+                    cues,
+                    vBody,
+                    null,
+                    job => { vinylHqJobs.add(job); }
+                );
+                maxSamples = Math.max(maxSamples, pass.pcm.length);
+                voiceTracks.push({ pcm: pass.pcm, pan: v.pan || 0 });
+            }
+
+            const audioBuf = mixStereoVoicesToBuffer(ctx, voiceTracks, maxSamples, renderSr);
+            const entry = {
+                audioBuffer: audioBuf,
+                sampleRate: renderSr,
+                durationSec: audioBuf.duration,
+                segIndex: seg.index
+            };
+            vinylHqCache.set(key, entry);
+            evictVinylHqCache(seg.index);
+            return entry;
+        })().finally(() => {
+            vinylHqInFlight.delete(key);
+        });
+
+        vinylHqInFlight.set(key, task);
+        return task;
+    }
+
+    async function prefetchVinylHq(chimeraSeq, startIdx = 0, count = 2, bodyFemaleOverride) {
+        if (!chimeraSeq || !Array.isArray(chimeraSeq.chordSegments) || chimeraSeq.chordSegments.length === 0) return;
+        if (typeof Worker !== 'function' || typeof Blob !== 'function') return;
+        const bodyFemale = Number.isFinite(bodyFemaleOverride)
+            ? bodyFemaleOverride
+            : ((chimeraSeq.body && Number.isFinite(chimeraSeq.body.female)) ? chimeraSeq.body.female : currentVoiceMorph);
+        const jumpInt = chimeraSeq.jumpIntensity !== undefined ? chimeraSeq.jumpIntensity : 0.7;
+        const begin = Math.max(0, startIdx);
+        const end = Math.min(chimeraSeq.chordSegments.length, begin + Math.max(1, count));
+        for (let i = begin; i < end; i++) {
+            try {
+                await renderVinylSegmentToBuffer(chimeraSeq.chordSegments[i], bodyFemale, jumpInt, chimeraSeq);
+            } catch (_) {
+                break;
+            }
+        }
     }
 
     function hasCachedHq(chimeraSeq, options = {}) {
@@ -667,24 +809,13 @@
                     (vPlan.end || 2.5) + 0.3,
                     vPlan.gestures || [],
                     cues,
-                    (p) => { if (typeof onProgress === 'function') onProgress((vi + p) / voices.length); }
+                    (p) => { if (typeof onProgress === 'function') onProgress((vi + p) / voices.length); },
+                    vBody
                 );
                 maxSamples = Math.max(maxSamples, pass.pcm.length);
                 voiceTracks.push({ pcm: pass.pcm, pan: v.pan || 0 });
             }
-            const audioBuf = ctx.createBuffer(2, maxSamples, renderSr);
-            const chL = audioBuf.getChannelData(0);
-            const chR = audioBuf.getChannelData(1);
-            const voiceScale = Math.min(0.65, 1.1 / Math.sqrt(voices.length));
-            for (const vt of voiceTracks) {
-                const angle = ((Math.max(-1, Math.min(1, vt.pan)) + 1) * 0.25) * Math.PI;
-                const lGain = Math.cos(angle) * voiceScale;
-                const rGain = Math.sin(angle) * voiceScale;
-                for (let i = 0; i < vt.pcm.length; i++) {
-                    chL[i] += vt.pcm[i] * lGain;
-                    chR[i] += vt.pcm[i] * rGain;
-                }
-            }
+            const audioBuf = mixStereoVoicesToBuffer(ctx, voiceTracks, maxSamples, renderSr);
             const durSec = audioBuf.duration;
             hqAudioCache.set(key, { audioBuffer: audioBuf, sampleRate: renderSr, durationSec: durSec });
             if (typeof onProgress === 'function') onProgress(1.0);
@@ -698,7 +829,7 @@
         applyPortamentoAndYodelDynamics(plan, (chimeraSeq.notes || []).map(n => n.rampIn ?? 0.04));
         const cues = computeVibratoCues(chimeraSeq.notes || [], baseBpm, jumpInt);
         const totalSec = (plan.end || chimeraSeq.totalTime || 2.5) + 0.3;
-        const pass = await runWorkerRenderPass(renderSr, totalSec, plan.gestures || [], cues, onProgress);
+        const pass = await runWorkerRenderPass(renderSr, totalSec, plan.gestures || [], cues, onProgress, body);
 
         const audioBuf = ctx.createBuffer(1, pass.pcm.length, renderSr);
         if (typeof audioBuf.copyToChannel === 'function') audioBuf.copyToChannel(pass.pcm, 0);
@@ -1027,6 +1158,10 @@
             clearInterval(vinylChoirTimer);
             vinylChoirTimer = null;
         }
+        if (isPlayingVinylChords) {
+            isPlayingVinylChords = false;
+            cancelVinylHqPrefetch();
+        }
         isPlayingState = false;
         usingCachedHqEngine = false;
         currentSyllableLabel = '';
@@ -1052,6 +1187,14 @@
     async function dispose() {
         stop();
         cancelHqRender();
+        cancelVinylHqPrefetch();
+        vinylHqCache.clear();
+        if (cachedJodelReverb) {
+            try { cachedJodelReverb.chordSend.disconnect(); } catch (_) {}
+            try { cachedJodelReverb.soloSend.disconnect(); } catch (_) {}
+            try { cachedJodelReverb.convolver.disconnect(); } catch (_) {}
+            cachedJodelReverb = null;
+        }
         if (workletNode) {
             if (workletNode.port) workletNode.port.onmessage = null;
             workletNode.onprocessorerror = null;
@@ -1113,6 +1256,41 @@
         });
     }
 
+    function getJodelReverbNode(ctx, dest) {
+        if (!ctx || !dest) return null;
+        if (cachedJodelReverb && cachedJodelReverb.ctx === ctx && cachedJodelReverb.dest === dest) {
+            return cachedJodelReverb;
+        }
+        try {
+            const rate = ctx.sampleRate;
+            const length = Math.floor(rate * 1.8);
+            const impulse = ctx.createBuffer(2, length, rate);
+            for (let ch = 0; ch < 2; ch++) {
+                const data = impulse.getChannelData(ch);
+                let lp = 0;
+                for (let i = 0; i < length; i++) {
+                    const env = Math.pow(1 - i / length, 2.6);
+                    const white = (Math.random() * 2 - 1) * env;
+                    lp = lp * 0.72 + white * 0.28;
+                    data[i] = lp;
+                }
+            }
+            const convolver = ctx.createConvolver();
+            convolver.buffer = impulse;
+            const chordSend = ctx.createGain();
+            chordSend.gain.value = 0.18;
+            const soloSend = ctx.createGain();
+            soloSend.gain.value = 0.14;
+            chordSend.connect(convolver);
+            soloSend.connect(convolver);
+            convolver.connect(dest);
+            cachedJodelReverb = { ctx, dest, convolver, chordSend, soloSend };
+            return cachedJodelReverb;
+        } catch (_) {
+            return null;
+        }
+    }
+
     /**
      * Echte Chimera-Vokal-Sample-Engine: spielt vorgerenderte Chimera-WASM-Stimmzonen
      * mit nahtlosen Loop-Punkten, Registerbruch-Portamento, Hauch-Akzenten & Vibrato ab (0 ms Startzeit).
@@ -1160,6 +1338,10 @@
             activeFallbackNodes.push(panner);
         } else {
             eqTilt.connect(dest);
+        }
+        const reverb = getJodelReverbNode(ctx, dest);
+        if (reverb) {
+            eqTilt.connect(isChordVoice ? reverb.chordSend : reverb.soloSend);
         }
         activeFallbackNodes.push(busGain, warmthLp, eqTilt);
         activeSampleTiltFilters.push({ eqTilt, warmthLp, isChord: isChordVoice });
@@ -1962,6 +2144,8 @@
      * mit proportionaler Segment-Dauer (oder gleichmäßige Chunks falls `vinylSegments` leer ist).
      */
     async function planVinylChords(vinylSegments, vinylArray, synthSettings = {}, options = {}) {
+        cancelVinylHqPrefetch();
+        vinylHqCache.clear();
         const rawArr = Array.isArray(vinylArray) ? vinylArray : [];
         const kurve = [];
         for (let i = 0; i < rawArr.length; i++) {
@@ -1990,6 +2174,7 @@
 
         const { min: globalMinY, max: globalMaxY } = getArrayMinMax(kurve);
         const globalSpan = (globalMaxY - globalMinY) || 1;
+        const seqId = ++vinylSeqCounter;
 
         let segList;
         if (Array.isArray(vinylSegments) && vinylSegments.length > 0) {
@@ -2130,6 +2315,7 @@
             });
 
             chordSegments.push({
+                seqId,
                 index: sIdx,
                 panoId: seg.panoId,
                 titel: seg.titel,
@@ -2158,9 +2344,10 @@
             accTimeSec += segDurSec;
         }
 
-        return {
+        const seqResult = {
             engine: 'chimera',
             version: 3,
+            seqId,
             mode: 'vinyl_chords',
             isVinyl: true,
             isVinylChords: true,
@@ -2171,6 +2358,8 @@
             chordSegments,
             notes
         };
+        void prefetchVinylHq(seqResult, 0, 2, voiceChar);
+        return seqResult;
     }
 
     /**
@@ -2521,7 +2710,8 @@
         const jumpInt = chimeraSeq.jumpIntensity !== undefined ? chimeraSeq.jumpIntensity : 0.7;
         const seqFemale = (chimeraSeq.body && Number.isFinite(chimeraSeq.body.female)) ? chimeraSeq.body.female : currentVoiceMorph;
         const optBody = options.body || chimeraSeq.body || { female: currentVoiceMorph, child: 0 };
-        const femaleDelta = (Number.isFinite(optBody.female) ? optBody.female : seqFemale) - seqFemale;
+        const optFemale = Number.isFinite(optBody.female) ? optBody.female : seqFemale;
+        const femaleDelta = optFemale - seqFemale;
 
         const ctx = getOrCreateAudioContext(null);
         audioCtx = ctx;
@@ -2546,11 +2736,21 @@
         let firstIdx = segments.findIndex(seg => ((seg.startTimeSec + seg.durationSec) / speedMultiplier) > startOffsetSec);
         if (firstIdx < 0) firstIdx = Math.max(0, segments.length - 1);
 
+        const firstSeg = segments[firstIdx];
+        const firstKey = firstSeg ? getVinylSegCacheKey(firstSeg, optFemale, jumpInt) : '';
+        if (firstKey && !vinylHqCache.has(firstKey) && vinylHqInFlight.has(firstKey)) {
+            await Promise.race([
+                vinylHqInFlight.get(firstKey).catch(() => null),
+                new Promise(resolve => setTimeout(resolve, 1200))
+            ]);
+        }
+
         const startCtxTime = ctx.currentTime + 0.045;
         const totalEndCtxTime = startCtxTime + Math.max(0.2, totalScaledSec - startOffsetSec) + 0.18;
         let nextIdx = firstIdx;
 
         isPlayingState = true;
+        isPlayingVinylChords = true;
         usingCachedHqEngine = false;
 
         function activateSegmentTelemetry(seg) {
@@ -2589,25 +2789,55 @@
             if (!voices.length) return;
             const gainPerVoice = Math.min(0.45, 0.78 / Math.sqrt(voices.length));
             const nodesBefore = activeFallbackNodes.length;
+            const segRemDurSec = Math.max(0.1, (seg.durationSec / speedMultiplier) - segOffsetSec);
 
-            for (let vIdx = 0; vIdx < voices.length; vIdx++) {
-                const v = voices[vIdx];
-                const voiceBody = {
-                    female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) || currentVoiceMorph) + femaleDelta)),
-                    child: 0
-                };
-                playFn(v.notes || [], effectiveBpm, voiceBody, segOffsetSec, {
-                    panValue: v.pan || 0,
-                    gainScale: gainPerVoice,
-                    jumpIntensity: jumpInt,
-                    startAtTime: segCtxStart,
-                    isChord: true,
-                    voiceIdx: vIdx
-                });
+            evictVinylHqCache(seg.index);
+            void prefetchVinylHq(chimeraSeq, seg.index + 1, 2, optFemale);
+
+            const hqKey = getVinylSegCacheKey(seg, optFemale, jumpInt);
+            const hqEntry = hqKey ? vinylHqCache.get(hqKey) : null;
+
+            if (hqEntry && hqEntry.audioBuffer) {
+                usingCachedHqEngine = true;
+                const dest = (usesSharedAudioCtx && root.masterCompressor) ? root.masterCompressor : ctx.destination;
+                const src = ctx.createBufferSource();
+                src.buffer = hqEntry.audioBuffer;
+                src.playbackRate.setValueAtTime(speedMultiplier, segCtxStart);
+
+                const env = ctx.createGain();
+                const fadeOutStart = Math.max(segCtxStart + 0.03, segCtxStart + segRemDurSec - 0.04);
+                env.gain.setValueAtTime(0.0001, segCtxStart);
+                env.gain.linearRampToValueAtTime(0.95, segCtxStart + 0.025);
+                env.gain.setValueAtTime(0.95, fadeOutStart);
+                env.gain.exponentialRampToValueAtTime(0.0001, fadeOutStart + 0.08);
+
+                src.connect(env);
+                env.connect(dest);
+
+                const bufOffset = Math.max(0, Math.min(Math.max(0, hqEntry.audioBuffer.duration - 0.05), segOffsetSec * speedMultiplier));
+                src.start(segCtxStart, bufOffset);
+                src.stop(fadeOutStart + 0.1);
+                activeFallbackNodes.push(src, env);
+            } else {
+                usingCachedHqEngine = false;
+                for (let vIdx = 0; vIdx < voices.length; vIdx++) {
+                    const v = voices[vIdx];
+                    const voiceBody = {
+                        female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) || currentVoiceMorph) + femaleDelta)),
+                        child: 0
+                    };
+                    playFn(v.notes || [], effectiveBpm, voiceBody, segOffsetSec, {
+                        panValue: v.pan || 0,
+                        gainScale: gainPerVoice,
+                        jumpIntensity: jumpInt,
+                        startAtTime: segCtxStart,
+                        isChord: true,
+                        voiceIdx: vIdx
+                    });
+                }
             }
 
             const segNodes = activeFallbackNodes.slice(nodesBefore);
-            const segRemDurSec = Math.max(0.1, (seg.durationSec / speedMultiplier) - segOffsetSec);
             const delayUntilStartMs = Math.max(0, (segCtxStart - ctx.currentTime) * 1000);
 
             if (delayUntilStartMs <= 45) {
@@ -2896,6 +3126,7 @@
         renderHqToCache,
         hasCachedHq,
         cancelHqRender,
+        prefetchVinylHq,
         onTelemetry,
         getStatus,
         getChoirFaces: () => (activeChoirFaces.length > 0 ? activeChoirFaces : null),
