@@ -819,12 +819,12 @@ window.loadVinyl = function() {
                 loadedVinylJodel = aiSeq;
             }
             window.vinylJodelSequence = loadedVinylJodel;
+            window._vinylJodelDirty = false;
             let btnVinylJodel = document.getElementById('btn-jodel-compose');
             if (btnVinylJodel) {
                 if (loadedVinylJodel) {
                     btnVinylJodel.style.background = "#FF6600";
                     btnVinylJodel.style.color = "#1a1a1a";
-                    if (window.JODEL_ICONS && window.JODEL_ICONS.gen) btnVinylJodel.innerHTML = window.JODEL_ICONS.gen;
                 } else {
                     btnVinylJodel.style.background = "";
                     btnVinylJodel.style.color = "";

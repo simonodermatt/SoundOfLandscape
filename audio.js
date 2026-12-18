@@ -539,7 +539,12 @@ window.playJodelPanoAudio = async function(panoId) {
     console.log('[Audio] Chimera Pano State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
 
     let sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
-    if (!sequence || sequence.engine !== 'chimera') {
+    const isDirtyPano = Boolean(window._panoJodelDirty && window._panoJodelDirty[panoId]);
+    if (!sequence || sequence.engine !== 'chimera' || isDirtyPano) {
+        if (window._panoJodelRecomposeTimers && window._panoJodelRecomposeTimers[panoId]) {
+            clearTimeout(window._panoJodelRecomposeTimers[panoId]);
+            delete window._panoJodelRecomposeTimers[panoId];
+        }
         if (!window.panoDataCache[panoId] && window.panoramenDaten) {
             const panoObj = window.panoramenDaten.find(p => String(p.id) === String(panoId));
             const rawUrl = panoObj && (panoObj.arrayUrl || panoObj.array_url);
@@ -557,7 +562,7 @@ window.playJodelPanoAudio = async function(panoId) {
             }
         }
         if (window.panoDataCache && window.panoDataCache[panoId] && typeof window.jodelComposePano === 'function') {
-            await window.jodelComposePano(panoId);
+            await window.jodelComposePano(panoId, { silent: Boolean(sequence && isDirtyPano) });
             sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
         }
         if (!sequence || sequence.engine !== 'chimera') {

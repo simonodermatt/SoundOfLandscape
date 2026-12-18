@@ -602,25 +602,57 @@ window.drawLines = function(panoId) {
     }
 };
 
-window.invalidatePanoJodelSequence = function(panoId) {
-    if (window.panoJodelSequences && window.panoJodelSequences[panoId]) {
-        window.panoJodelSequences[panoId] = null;
+window._panoJodelDirty = window._panoJodelDirty || {};
+window._panoJodelRecomposeTimers = window._panoJodelRecomposeTimers || {};
+window._panoJodelVoiceTimers = window._panoJodelVoiceTimers || {};
+
+window.scheduleRecomposePanoJodel = function(panoId, delayMs = 200) {
+    if (!panoId) return;
+    if (!window.panoJodelSequences || !window.panoJodelSequences[panoId]) return;
+    window._panoJodelDirty[panoId] = true;
+    if (window._panoJodelRecomposeTimers[panoId]) {
+        clearTimeout(window._panoJodelRecomposeTimers[panoId]);
     }
-    if (window.ChimeraJodelBridge && typeof window.ChimeraJodelBridge.cancelHqRender === 'function') {
-        try { window.ChimeraJodelBridge.cancelHqRender(); } catch (_) {}
+    window._panoJodelRecomposeTimers[panoId] = setTimeout(() => {
+        delete window._panoJodelRecomposeTimers[panoId];
+        if (window.panoJodelSequences && window.panoJodelSequences[panoId] && typeof window.jodelComposePano === 'function') {
+            void window.jodelComposePano(panoId, { silent: true });
+        }
+    }, delayMs);
+};
+
+window.onPanoVoiceSliderChange = function(panoId, voiceVal) {
+    if (window.activeSynth && window.activeSynth[panoId]) {
+        window.activeSynth[panoId].voiceCharacter = voiceVal;
+    }
+    const lbl = document.getElementById(`lbl-voice-${panoId}`);
+    if (lbl) lbl.innerText = Math.round(voiceVal * 100) + '%';
+    if (window.ChimeraJodelBridge && typeof window.ChimeraJodelBridge.setVoiceCharacter === 'function') {
+        window.ChimeraJodelBridge.setVoiceCharacter(voiceVal);
+    }
+    if (window.panoJodelSequences && window.panoJodelSequences[panoId]) {
+        if (window._panoJodelVoiceTimers[panoId]) {
+            clearTimeout(window._panoJodelVoiceTimers[panoId]);
+        }
+        window._panoJodelVoiceTimers[panoId] = setTimeout(() => {
+            delete window._panoJodelVoiceTimers[panoId];
+            if (typeof window.renderPanoHqCache === 'function') {
+                void window.renderPanoHqCache(panoId, { silent: true });
+            }
+        }, 220);
+    }
+};
+
+window.invalidatePanoJodelSequence = function(panoId) {
+    // Bereits generierte Stimme NICHT löschen — sondern sauber mit neuen Reglerwerten neu berechnen!
+    if (window.panoJodelSequences && window.panoJodelSequences[panoId]) {
+        window.scheduleRecomposePanoJodel(panoId, 180);
+        return;
     }
     const jodelBtn = document.getElementById(`btn-jodel-compose-${panoId}`);
     if (jodelBtn) {
         jodelBtn.style.background = '';
         jodelBtn.style.color = '';
-    }
-    const hqBtn = document.getElementById(`btn-hq-wasm-${panoId}`);
-    if (hqBtn) {
-        hqBtn.style.background = '#1a1c20';
-        hqBtn.style.color = '#e5e0d8';
-        hqBtn.style.borderColor = '#444';
-        hqBtn.innerText = 'HQ WASM';
-        hqBtn.disabled = false;
     }
 };
 
@@ -629,13 +661,14 @@ window.buildKnob = function(panoId, key, label, min, max, step, isInt, displayMu
     let displayVal = key === 'mutation' ? parseFloat(val).toFixed(1) : (displayMult ? Math.round(val * displayMult) : val);
     let triggerDraw = ['peaks', 'valleys', 'spacing', 'sensibilitaet', 'gridLines'].includes(key) ? `window.drawLines('${panoId}');` : '';
     let triggerPrism = ['oktaven', 'range', 'mutation'].includes(key) ? `if (window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${panoId}');` : '';
+    let affectsJodelMelody = ['peaks', 'valleys', 'spacing', 'sensibilitaet', 'oktaven', 'range', 'duration', 'mutation'].includes(key);
 
     let jsAction = `
         window.activeSynth['${panoId}'].${key} = ${isInt ? 'parseInt' : 'parseFloat'}(this.value);
         ${key === 'volume' ? "if (typeof window.syncMasterGain === 'function') window.syncMasterGain(parseFloat(this.value));" : ''}
         let dVal = ${key === 'mutation' ? 'parseFloat(this.value).toFixed(1)' : (displayMult ? 'Math.round(this.value * '+displayMult+')' : 'this.value')};
         let tooltip = document.getElementById('tt_val_${key}_${panoId}'); if(tooltip) { tooltip.innerText = dVal; }
-        if (window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${panoId}');
+        ${affectsJodelMelody ? `if (window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${panoId}');` : ''}
         ${triggerDraw}
         ${triggerPrism}
     `.replace(/\n/g, '').replace(/\s+/g, ' ');
@@ -825,16 +858,10 @@ window._setVoxViewMode = function(mode, canvasId, panoId, opts) {
         if (typeof window.ChimeraJodelBridge.prefetchVinylHq === 'function') {
             void window.ChimeraJodelBridge.prefetchVinylHq(window.vinylJodelSequence, 0, 2, voiceVal, isSolo);
         }
-        if (window.vinylIsPlaying && window.isPlayingJodelVinyl && typeof window.ChimeraJodelBridge.playPlan === 'function') {
-            const rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
+        if (window.vinylIsPlaying && window.isPlayingJodelVinyl && typeof window._playVinylJodelSequenceAt === 'function') {
             const progress = (typeof window.vinylProgress !== 'undefined') ? window.vinylProgress : 0;
             const startOffsetSec = progress * (window.vinylJodelSequence.totalTime || 36);
-            void window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
-                speedMultiplier: rpm / 33.0,
-                startOffsetSec,
-                body: { female: voiceVal, child: 0 },
-                solo: isSolo
-            });
+            void window._playVinylJodelSequenceAt(startOffsetSec);
         }
     }
 };
@@ -1031,14 +1058,14 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
 
     // Solo / Lead Focus (zeigt aktive Stimme mit Partikelstrom & Druckfeld)
     let leadFace = null;
-    if (Array.isArray(activeFaces) && activeFaces.length > 0) {
+    if (Array.isArray(activeFaces) && activeFaces.length > 0 && bridgePlaying) {
         leadFace = activeFaces.find(f => f.kind === 'peak' && f.playing) || activeFaces[activeFaces.length - 1] || activeFaces[0];
     } else if (pid === null && window.vinylJodelSequence && Array.isArray(window.vinylJodelSequence.chordSegments) && window.vinylJodelSequence.chordSegments.length > 0) {
         const seg0 = window.vinylJodelSequence.chordSegments[0];
-        const v0 = (seg0.chordVoices && (seg0.chordVoices[seg0.chordVoices.length - 1] || seg0.chordVoices[0])) || null;
+        const v0 = seg0.soloVoice || (seg0.chordVoices && (seg0.chordVoices[seg0.chordVoices.length - 1] || seg0.chordVoices[0])) || null;
         if (v0) {
             leadFace = {
-                body: v0.body || defaultBody,
+                body: bridgePlaying ? (v0.body || defaultBody) : defaultBody,
                 vowel: v0.vowel,
                 kind: v0.kind,
                 f0Hz: v0.f0Hz,
@@ -1054,7 +1081,7 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
         ? rawTele.t.f0
         : ((stepMeta && stepMeta.f0Hz) || (leadFace && leadFace.f0Hz) || 0);
     const soloPlaying = Boolean(bridgePlaying && (stepMeta ? stepMeta.playing : (leadFace ? leadFace.playing : true)));
-    const soloBody = (leadFace && leadFace.body) ? leadFace.body : defaultBody;
+    const soloBody = (soloPlaying && leadFace && leadFace.body) ? leadFace.body : defaultBody;
     const soloLabel = syllableLabel || (leadFace && leadFace.syllableLabel) || `/${soloVowel}/ ${soloKind === 'peak' ? 'FALSETT' : 'BRUST'}`;
 
     const faceObj = enrichFace({
@@ -1397,7 +1424,7 @@ window.getPopupHTML = function(pano) {
                     </div>
                     <div class="dropdown-box">
 
-                        <select id="sel_wave_${pano.id}" aria-label="Wellenform" onchange="window.activeSynth['${pano.id}'].wave = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}'); if(window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${pano.id}');">
+                        <select id="sel_wave_${pano.id}" aria-label="Wellenform" onchange="window.activeSynth['${pano.id}'].wave = this.value; if(window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${pano.id}');">
                             <option value="sine" ${s.wave === 'sine' ? 'selected' : ''}>${t.wave_sine || "Sinus"}</option>
                             <option value="triangle" ${s.wave === 'triangle' ? 'selected' : ''}>${t.wave_triangle || "Dreieck"}</option>
                             <option value="sawtooth" ${s.wave === 'sawtooth' ? 'selected' : ''}>${t.wave_sawtooth || "Sägezahn"}</option>
@@ -1428,7 +1455,7 @@ window.getPopupHTML = function(pano) {
             <div class="chimera-voice-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
                 <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
                     <span>${t.jodel_voice_label || 'Stimme (M↔F)'}: <strong id="lbl-voice-${pano.id}" style="color:#00BFFF;">${Math.round(((s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25)) * 100)}%</strong></span>
-                    <input type="range" id="range_voice_${pano.id}" min="0" max="1" step="0.05" value="${s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].voiceCharacter = parseFloat(this.value); document.getElementById('lbl-voice-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.ChimeraJodelBridge){ window.ChimeraJodelBridge.setVoiceCharacter(parseFloat(this.value)); }">
+                    <input type="range" id="range_voice_${pano.id}" min="0" max="1" step="0.05" value="${s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="if(window.onPanoVoiceSliderChange) window.onPanoVoiceSliderChange('${pano.id}', parseFloat(this.value));">
                 </label>
                 <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
                     <span>${t.jodel_jump_label || 'Jodelsprung'}: <strong id="lbl-jump-${pano.id}" style="color:#00BFFF;">${Math.round(((s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70)) * 100)}%</strong></span>
@@ -1607,8 +1634,13 @@ window.generateVinyl = async function() {
     window.isVinylGenerating = false;
     window.vinylTotalRotations = window.getVinylTotalRotations();
     window.updateVinylDurationBadge();
-    window.vinylJodelSequence = null; // Reset Jodel sequence on new generation
-    if (typeof window.invalidateVinylJodelSequence === 'function') window.invalidateVinylJodelSequence();
+    window.vinylJodelSequence = null; // Reset Jodel sequence only when generating a brand-new vinyl array
+    window._vinylJodelDirty = false;
+    const btnVinylJodel = document.getElementById('btn-jodel-compose');
+    if (btnVinylJodel) {
+        btnVinylJodel.style.background = '';
+        btnVinylJodel.style.color = '';
+    }
     window.drawVinylCanvas();
     if (window.PrismAppBridge && typeof window.PrismAppBridge.onVinylGenerated === 'function') {
         window.PrismAppBridge.onVinylGenerated();
@@ -1704,34 +1736,39 @@ window.renderPanoHqCache = async function(panoId, opts) {
 };
 
 window.panoJodelSequences = {};
+window._pendingPanoRecompose = window._pendingPanoRecompose || {};
 
-window.jodelComposePano = async function(panoId) {
+window.jodelComposePano = async function(panoId, opts) {
+    const silent = Boolean(opts && opts.silent);
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     let btnJodel = document.getElementById(`btn-jodel-compose-${panoId}`);
-    if (!btnJodel || window.isJodelComposing) return;
+    if (!btnJodel) return null;
+    if (window.isJodelComposing) {
+        if (silent) window._pendingPanoRecompose[panoId] = true;
+        return null;
+    }
 
     const daten = window.panoDataCache[panoId];
     const s = window.activeSynth[panoId];
     if (!daten || !s) {
-        alert(t.alert_data_not_found || "Daten nicht gefunden.");
-        return;
+        if (!silent) alert(t.alert_data_not_found || "Daten nicht gefunden.");
+        return null;
     }
 
     if (!window.ChimeraJodelBridge || typeof window.ChimeraJodelBridge.planFromContour !== 'function') {
-        alert("Chimera Vocal-Engine ist nicht geladen.");
-        return;
+        if (!silent) alert("Chimera Vocal-Engine ist nicht geladen.");
+        return null;
     }
 
     window.panoJodelSequences = window.panoJodelSequences || {};
-    window.panoJodelSequences[panoId] = null;
-
     window.isJodelComposing = true;
+    window._pendingPanoRecompose[panoId] = false;
     let originalText = btnJodel.innerHTML;
     let originalStyle = btnJodel.getAttribute('style') || '';
-    btnJodel.disabled = true;
+    if (!silent) btnJodel.disabled = true;
 
     let blinkState = false;
-    let blinkInterval = setInterval(() => {
+    let blinkInterval = silent ? null : setInterval(() => {
         blinkState = !blinkState;
         btnJodel.innerHTML = blinkState ? "⏳" : "•••";
         btnJodel.style.background = blinkState ? "#FF6600" : "#1a1a1a";
@@ -1754,55 +1791,105 @@ window.jodelComposePano = async function(panoId) {
             title: (window.currentOpenPano && window.currentOpenPano.titel) || `Panorama ${panoId}`
         });
         window.panoJodelSequences[panoId] = plan;
+        if (window._panoJodelDirty) window._panoJodelDirty[panoId] = false;
 
-        // Success state
         btnJodel.style.background = "#FF6600";
         btnJodel.style.color = "#1a1a1a";
-        btnJodel.innerHTML = window.JODEL_ICONS.gen;
+        if (!silent) btnJodel.innerHTML = window.JODEL_ICONS.gen;
         btnJodel.disabled = false;
 
         if (typeof window.renderPanoHqCache === 'function') {
             void window.renderPanoHqCache(panoId, { silent: true });
         }
+        return plan;
     } catch (e) {
         console.error("Fehler bei Chimera-Jodel-Generierung:", e);
-        alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
+        if (!silent) alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
 
-        btnJodel.innerHTML = originalText;
-        btnJodel.setAttribute('style', originalStyle);
-        btnJodel.disabled = false;
+        if (!silent) {
+            btnJodel.innerHTML = originalText;
+            btnJodel.setAttribute('style', originalStyle);
+            btnJodel.disabled = false;
+        }
+        return null;
     } finally {
-        clearInterval(blinkInterval);
+        if (blinkInterval) clearInterval(blinkInterval);
         window.isJodelComposing = false;
+        if (window._pendingPanoRecompose[panoId]) {
+            window._pendingPanoRecompose[panoId] = false;
+            setTimeout(() => void window.jodelComposePano(panoId, { silent: true }), 0);
+        }
     }
 };
 
-window.jodelComposeVinyl = async function() {
+window._vinylJodelDirty = false;
+window._vinylJodelRecomposeTimer = null;
+window._pendingVinylRecompose = false;
+
+window.scheduleRecomposeVinylJodel = function(delayMs = 200) {
+    if (!window.vinylJodelSequence) return;
+    window._vinylJodelDirty = true;
+    if (window._vinylJodelRecomposeTimer) {
+        clearTimeout(window._vinylJodelRecomposeTimer);
+    }
+    window._vinylJodelRecomposeTimer = setTimeout(async () => {
+        window._vinylJodelRecomposeTimer = null;
+        if (!window.vinylJodelSequence || typeof window.jodelComposeVinyl !== 'function') return;
+        const wasPlaying = Boolean(window.vinylIsPlaying && window.isPlayingJodelVinyl);
+        const curProgress = (typeof window.vinylProgress !== 'undefined') ? window.vinylProgress : 0;
+        const updatedSeq = await window.jodelComposeVinyl({ silent: true });
+        if (wasPlaying && updatedSeq && typeof window._playVinylJodelSequenceAt === 'function') {
+            const startOffsetSec = curProgress * (updatedSeq.totalTime || 36);
+            void window._playVinylJodelSequenceAt(startOffsetSec);
+        }
+    }, delayMs);
+};
+
+window.invalidateVinylJodelSequence = function() {
+    if (window.vinylJodelSequence) {
+        window.scheduleRecomposeVinylJodel(200);
+    }
+};
+
+window.onVinylVoiceSliderChange = function(voiceVal) {
+    if (window.ChimeraJodelBridge && typeof window.ChimeraJodelBridge.setVoiceCharacter === 'function') {
+        window.ChimeraJodelBridge.setVoiceCharacter(voiceVal);
+    }
+    if (window.vinylJodelSequence) {
+        window.scheduleRecomposeVinylJodel(220);
+    }
+};
+
+window.jodelComposeVinyl = async function(opts) {
+    const silent = Boolean(opts && opts.silent);
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
 
     let btnJodel = document.getElementById('btn-jodel-compose');
-    if (!btnJodel || window.isJodelComposing) return;
-
-    window.vinylJodelSequence = null; // Clear previous Jodel sequence to allow new generation
-    window.vinylProgress = 0;
+    if (!btnJodel) return null;
+    if (window.isJodelComposing) {
+        if (silent) window._pendingVinylRecompose = true;
+        return null;
+    }
 
     if (!window.vinylArray || window.vinylArray.length < 16) {
-        alert(t.alert_gen_vinyl_array_data || "Bitte generiere zuerst ein Vinyl-Array mit ausreichend Daten (mind. 16 Punkte)!");
-        return;
+        if (!silent) alert(t.alert_gen_vinyl_array_data || "Bitte generiere zuerst ein Vinyl-Array mit ausreichend Daten (mind. 16 Punkte)!");
+        return null;
     }
 
     if (!window.ChimeraJodelBridge || typeof window.ChimeraJodelBridge.planFromContour !== 'function') {
-        alert("Chimera Vocal-Engine ist nicht geladen.");
-        return;
+        if (!silent) alert("Chimera Vocal-Engine ist nicht geladen.");
+        return null;
     }
 
     window.isJodelComposing = true;
+    window._pendingVinylRecompose = false;
+    if (!silent) window.vinylProgress = 0;
     let originalText = btnJodel.innerHTML;
     let originalStyle = btnJodel.getAttribute('style') || '';
-    btnJodel.disabled = true;
+    if (!silent) btnJodel.disabled = true;
 
     let blinkState = false;
-    let blinkInterval = setInterval(() => {
+    let blinkInterval = silent ? null : setInterval(() => {
         blinkState = !blinkState;
         btnJodel.innerHTML = blinkState ? "⏳" : "•••";
         btnJodel.style.background = blinkState ? "#FF6600" : "#1a1a1a";
@@ -1826,14 +1913,15 @@ window.jodelComposeVinyl = async function() {
             jumpIntensity: jumpVal
         };
 
+        let nextSeq = null;
         if (typeof window.ChimeraJodelBridge.planVinylChords === 'function') {
-            window.vinylJodelSequence = await window.ChimeraJodelBridge.planVinylChords(window.vinylSegments, window.vinylArray, synthSettings, {
+            nextSeq = await window.ChimeraJodelBridge.planVinylChords(window.vinylSegments, window.vinylArray, synthSettings, {
                 targetDurationSec: baseDurationAt33,
                 voiceCharacter: voiceVal,
                 jumpIntensity: jumpVal
             });
         } else {
-            window.vinylJodelSequence = await window.ChimeraJodelBridge.planFromContour(window.vinylArray, synthSettings, {
+            nextSeq = await window.ChimeraJodelBridge.planFromContour(window.vinylArray, synthSettings, {
                 isVinyl: true,
                 targetDurationSec: baseDurationAt33,
                 voiceCharacter: voiceVal,
@@ -1841,19 +1929,23 @@ window.jodelComposeVinyl = async function() {
                 title: 'Vinyl'
             });
         }
+        window.vinylJodelSequence = nextSeq;
+        window._vinylJodelDirty = false;
         if (window.vinylJodelSequence && typeof window.ChimeraJodelBridge.prefetchVinylHq === 'function') {
             void window.ChimeraJodelBridge.prefetchVinylHq(window.vinylJodelSequence, 0, 2, voiceVal, window._getVoxModeForTarget(null) === 'solo');
         }
+        return nextSeq;
     } catch (e) {
         console.error("Fehler bei Chimera Vinyl Jodel Generierung:", e);
-        alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
+        if (!silent) alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
+        return null;
     } finally {
-        clearInterval(blinkInterval);
+        if (blinkInterval) clearInterval(blinkInterval);
         if (window.vinylJodelSequence) {
             btnJodel.style.background = "#FF6600";
             btnJodel.style.color = "#1a1a1a";
-            btnJodel.innerHTML = originalText;
-        } else {
+            if (!silent) btnJodel.innerHTML = originalText;
+        } else if (!silent) {
             btnJodel.innerHTML = originalText;
             btnJodel.setAttribute('style', originalStyle);
         }
@@ -1861,6 +1953,10 @@ window.jodelComposeVinyl = async function() {
         window.isJodelComposing = false;
         if (typeof window.updateVinylDurationBadge === 'function') {
             window.updateVinylDurationBadge();
+        }
+        if (window._pendingVinylRecompose) {
+            window._pendingVinylRecompose = false;
+            setTimeout(() => void window.jodelComposeVinyl({ silent: true }), 0);
         }
     }
 };
@@ -2171,6 +2267,102 @@ window.stopVinylRotation = function() {
 
 
 
+window._playVinylJodelSequenceAt = async function(startOffsetSec = 0) {
+    const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
+    if (!window.vinylJodelSequence || window.vinylJodelSequence.engine !== 'chimera') return;
+    if (!window.ChimeraJodelBridge || typeof window.ChimeraJodelBridge.playPlan !== 'function') return;
+
+    const btnJodelPlay = document.getElementById('btn-jodel-play');
+    if (typeof window.unlockAudioSynchronously === 'function') {
+        window.unlockAudioSynchronously(0.7);
+    }
+    if (typeof window.stopAllAudio === 'function') {
+        window.stopAllAudio();
+    }
+    if (typeof window.ChimeraJodelBridge.unlockAudio === 'function') {
+        window.ChimeraJodelBridge.unlockAudio();
+    }
+
+    const rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
+    const totalRotations = (typeof window.getVinylTotalRotations === 'function')
+        ? window.getVinylTotalRotations()
+        : ((typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20);
+    const seqTotalTime = window.vinylJodelSequence.totalTime || ((totalRotations / 33) * 60);
+    const voiceVal = parseFloat(document.getElementById('range_vinyl_voice')?.value ?? 0.25);
+
+    window.vinylProgress = Math.max(0, Math.min(1, seqTotalTime > 0 ? (startOffsetSec / seqTotalTime) : 0));
+    window.vinylAudioState = {
+        isJodel: true,
+        totalOriginalTime: seqTotalTime,
+        getVinylDuration: (currentRpm) => seqTotalTime / ((currentRpm || 33) / 33.0)
+    };
+
+    window.vinylIsPlaying = true;
+    window.isPlayingJodelVinyl = true;
+    if (btnJodelPlay) {
+        btnJodelPlay.style.background = '#FF6600';
+        btnJodelPlay.style.color = '#1a1a1a';
+    }
+    if (typeof window.setTelemetryState === 'function') {
+        window.setTelemetryState('STATUS: PLAYING // CHIMERA JODEL', 'ENGINE: CHIMERA JODEL');
+    }
+
+    const canvas = document.getElementById('vinyl-canvas');
+    if (canvas) {
+        let angle = window.vinylRotationAngle || 0;
+        if (window.vinylSpinOutReq) { cancelAnimationFrame(window.vinylSpinOutReq); window.vinylSpinOutReq = null; }
+        if (window.vinylRotationInterval) clearInterval(window.vinylRotationInterval);
+        window.vinylRotationLastTime = performance.now();
+        window.vinylRotationInterval = setInterval(() => {
+            let currentRpm = parseFloat(document.getElementById('range_vinyl_speed')?.value || 33);
+            let now = performance.now();
+            let delta = now - window.vinylRotationLastTime;
+            window.vinylRotationLastTime = now;
+            let degPerMs = (currentRpm * 360) / 60000;
+            angle += degPerMs * delta;
+            window.vinylRotationAngle = angle;
+            canvas.style.transform = `rotate(${angle}deg)`;
+        }, 30);
+    }
+
+    window.startVinylDotAnimation();
+    if (typeof window.startVinylAnatomyView === 'function') {
+        void window.startVinylAnatomyView();
+    }
+
+    try {
+        await window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
+            speedMultiplier: rpm / 33.0,
+            startOffsetSec,
+            body: { female: voiceVal, child: 0 },
+            solo: window._getVoxModeForTarget(null) === 'solo'
+        }, {
+            onComplete: () => {
+                if (typeof window.stopVinylRotation === 'function') {
+                    window.stopVinylRotation();
+                }
+                window.vinylIsPlaying = false;
+                window.isPlayingJodelVinyl = false;
+                if (btnJodelPlay) {
+                    btnJodelPlay.style.background = '';
+                    btnJodelPlay.style.color = '';
+                }
+                if (typeof window.setTelemetryState === 'function') {
+                    window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+                }
+            }
+        });
+    } catch (e) {
+        console.error("Chimera Vinyl Playback Fehler:", e);
+        if (typeof window.stopAllAudio === 'function') {
+            window.stopAllAudio();
+        }
+        window.vinylIsPlaying = false;
+        window.isPlayingJodelVinyl = false;
+        alert((t.alert_audio_error || "Audio-Fehler: ") + e.message);
+    }
+};
+
 window.playJodelVinyl = async function() {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
 
@@ -2201,94 +2393,15 @@ window.playJodelVinyl = async function() {
         return;
     }
 
-    if (typeof window.unlockAudioSynchronously === 'function') {
-        const actx = window.unlockAudioSynchronously(0.7);
-        console.log('[Audio] Chimera Vinyl State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
-    }
-    if (typeof window.stopAllAudio === 'function') {
-        window.stopAllAudio();
-    }
-    if (typeof window.ChimeraJodelBridge.unlockAudio === 'function') {
-        window.ChimeraJodelBridge.unlockAudio();
-    }
-
-    let rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
-    let totalRotations = (typeof window.getVinylTotalRotations === 'function')
-        ? window.getVinylTotalRotations()
-        : ((typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20);
-    let seqTotalTime = window.vinylJodelSequence.totalTime || ((totalRotations / 33) * 60);
-    let voiceVal = parseFloat(document.getElementById('range_vinyl_voice')?.value ?? 0.25);
-
-    window.vinylProgress = 0;
-    window.vinylAudioState = {
-        isJodel: true,
-        totalOriginalTime: seqTotalTime,
-        getVinylDuration: (currentRpm) => seqTotalTime / ((currentRpm || 33) / 33.0)
-    };
-
-    window.vinylIsPlaying = true;
-    window.isPlayingJodelVinyl = true;
-    if (btnJodelPlay) {
-        btnJodelPlay.style.background = '#FF6600';
-        btnJodelPlay.style.color = '#1a1a1a';
-    }
-    if (typeof window.setTelemetryState === 'function') {
-        window.setTelemetryState('STATUS: PLAYING // CHIMERA JODEL', 'ENGINE: CHIMERA JODEL');
-    }
-
-    let canvas = document.getElementById('vinyl-canvas');
-    if (canvas) {
-        let angle = window.vinylRotationAngle || 0;
-        if (window.vinylSpinOutReq) { cancelAnimationFrame(window.vinylSpinOutReq); window.vinylSpinOutReq = null; }
-        if (window.vinylRotationInterval) clearInterval(window.vinylRotationInterval);
-        window.vinylRotationLastTime = performance.now();
-        window.vinylRotationInterval = setInterval(() => {
-            let currentRpm = parseFloat(document.getElementById('range_vinyl_speed')?.value || 33);
-            let now = performance.now();
-            let delta = now - window.vinylRotationLastTime;
-            window.vinylRotationLastTime = now;
-            let degPerMs = (currentRpm * 360) / 60000;
-            angle += degPerMs * delta;
-            window.vinylRotationAngle = angle;
-            canvas.style.transform = `rotate(${angle}deg)`;
-        }, 30);
-    }
-
-    window.startVinylDotAnimation();
-    if (typeof window.startVinylAnatomyView === 'function') {
-        void window.startVinylAnatomyView();
-    }
-
-    try {
-        await window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
-            speedMultiplier: rpm / 33.0,
-            body: { female: voiceVal, child: 0 },
-            solo: window._getVoxModeForTarget(null) === 'solo'
-        }, {
-            onComplete: () => {
-                if (typeof window.stopVinylRotation === 'function') {
-                    window.stopVinylRotation();
-                }
-                window.vinylIsPlaying = false;
-                window.isPlayingJodelVinyl = false;
-                if (btnJodelPlay) {
-                    btnJodelPlay.style.background = '';
-                    btnJodelPlay.style.color = '';
-                }
-                if (typeof window.setTelemetryState === 'function') {
-                    window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
-                }
-            }
-        });
-    } catch (e) {
-        console.error("Chimera Vinyl Playback Fehler:", e);
-        if (typeof window.stopAllAudio === 'function') {
-            window.stopAllAudio();
+    if (window._vinylJodelDirty) {
+        if (window._vinylJodelRecomposeTimer) {
+            clearTimeout(window._vinylJodelRecomposeTimer);
+            window._vinylJodelRecomposeTimer = null;
         }
-        window.vinylIsPlaying = false;
-        window.isPlayingJodelVinyl = false;
-        alert((t.alert_audio_error || "Audio-Fehler: ") + e.message);
+        await window.jodelComposeVinyl({ silent: true });
     }
+
+    await window._playVinylJodelSequenceAt(0);
 };
 
 window.playVinyl = function() {
