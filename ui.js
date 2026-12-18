@@ -764,32 +764,86 @@ window.closePanoModal = function() {
 
 window.panoAnatomyControllers = window.panoAnatomyControllers || {};
 window.vinylAnatomyController = window.vinylAnatomyController || null;
-window._voxViewMode = window._voxViewMode || 'solo'; // 'solo' | 'chor'
+window._vinylJodelMode = window._vinylJodelMode || 'solo'; // 'solo' (1-stimmig) | 'chor' (4-stimmig)
 
-window._setVoxViewMode = function(mode, canvasId, panoId) {
-    window._voxViewMode = (mode === 'chor') ? 'chor' : 'solo';
-    const canvas = document.getElementById(canvasId);
-    if (canvas) {
-        canvas.style.height = (window._voxViewMode === 'chor') ? '420px' : '260px';
+window._getVoxModeForTarget = function(panoId) {
+    if (panoId) {
+        const s = window.activeSynth ? window.activeSynth[panoId] : null;
+        return (s && s.mode === 'chord') ? 'chor' : 'solo';
     }
-    const ctrl = panoId ? window.panoAnatomyControllers[panoId] : window.vinylAnatomyController;
-    if (ctrl && typeof ctrl.resize === 'function') {
-        ctrl.resize();
-    }
-    const scope = panoId ? `pano-${panoId}` : 'vinyl';
+    return (window._vinylJodelMode === 'chor') ? 'chor' : 'solo';
+};
+
+window._syncVoxScopeButtons = function(scope, mode) {
     document.querySelectorAll(`[data-vox-scope="${scope}"][data-vox-mode]`).forEach(btn => {
-        const active = btn.getAttribute('data-vox-mode') === window._voxViewMode;
+        const active = btn.getAttribute('data-vox-mode') === mode;
         btn.style.background = active ? '#FF6600' : '#14171c';
         btn.style.color = active ? '#111111' : '#d4d4d8';
         btn.style.borderColor = active ? '#FF6600' : '#333333';
     });
 };
 
+window._setVoxViewMode = function(mode, canvasId, panoId, opts) {
+    const nextMode = (mode === 'chor') ? 'chor' : 'solo';
+    const isSolo = nextMode === 'solo';
+    const prevVinylMode = window._vinylJodelMode;
+    if (!panoId) {
+        window._vinylJodelMode = nextMode;
+    }
+
+    const canvas = document.getElementById(canvasId);
+    if (canvas) {
+        canvas.style.height = (nextMode === 'chor') ? '420px' : '260px';
+    }
+    const ctrl = panoId ? window.panoAnatomyControllers[panoId] : window.vinylAnatomyController;
+    if (ctrl && typeof ctrl.resize === 'function') {
+        ctrl.resize();
+    }
+    const scope = panoId ? `pano-${panoId}` : 'vinyl';
+    window._syncVoxScopeButtons(scope, nextMode);
+
+    if (opts && opts.skipAudioSync) return;
+
+    if (panoId) {
+        const sel = document.getElementById(`sel_mode_${panoId}`);
+        const s = window.activeSynth ? window.activeSynth[panoId] : null;
+        if (s && sel) {
+            const targetSynthMode = isSolo ? (s.mode === 'rl' ? 'rl' : 'lr') : 'chord';
+            if (s.mode !== targetSynthMode) {
+                s.mode = targetSynthMode;
+                sel.value = targetSynthMode;
+                if (typeof window.invalidatePanoJodelSequence === 'function') {
+                    window.invalidatePanoJodelSequence(panoId);
+                }
+                if (window.PrismAppBridge && typeof window.PrismAppBridge.onSynthParamChange === 'function') {
+                    window.PrismAppBridge.onSynthParamChange(panoId);
+                }
+            }
+        }
+    } else if (prevVinylMode !== nextMode && window.vinylJodelSequence && window.ChimeraJodelBridge) {
+        const voiceVal = parseFloat(document.getElementById('range_vinyl_voice')?.value ?? 0.25);
+        if (typeof window.ChimeraJodelBridge.prefetchVinylHq === 'function') {
+            void window.ChimeraJodelBridge.prefetchVinylHq(window.vinylJodelSequence, 0, 2, voiceVal, isSolo);
+        }
+        if (window.vinylIsPlaying && window.isPlayingJodelVinyl && typeof window.ChimeraJodelBridge.playPlan === 'function') {
+            const rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
+            const progress = (typeof window.vinylProgress !== 'undefined') ? window.vinylProgress : 0;
+            const startOffsetSec = progress * (window.vinylJodelSequence.totalTime || 36);
+            void window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
+                speedMultiplier: rpm / 33.0,
+                startOffsetSec,
+                body: { female: voiceVal, child: 0 },
+                solo: isSolo
+            });
+        }
+    }
+};
+
 window._ensureVoxPanelMarkup = function(opts) {
     const { panel, canvasId, hudId, panoId } = opts;
     if (!panel) return null;
     const scope = panoId ? `pano-${panoId}` : 'vinyl';
-    const mode = window._voxViewMode || 'solo';
+    const mode = window._getVoxModeForTarget(panoId);
     const canvasH = mode === 'chor' ? '420px' : '260px';
     const playCall = panoId
         ? `if(window.playJodelPanoAudio) window.playJodelPanoAudio('${panoId}');`
@@ -895,7 +949,8 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
         ? window.ChimeraJodelBridge.getChoirFaces()
         : null;
 
-    if (window._voxViewMode === 'chor') {
+    const voxMode = window._getVoxModeForTarget(pid);
+    if (voxMode === 'chor') {
         let chorList = null;
         if (Array.isArray(activeFaces) && activeFaces.length > 1) {
             chorList = activeFaces;
@@ -1323,7 +1378,7 @@ window.getPopupHTML = function(pano) {
                 <div class="synth-layout-right">
                     <div class="dropdown-box">
 
-                        <select id="sel_mode_${pano.id}" aria-label="Modus" onchange="window.activeSynth['${pano.id}'].mode = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}'); if(window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${pano.id}');">
+                        <select id="sel_mode_${pano.id}" aria-label="Modus" onchange="window.activeSynth['${pano.id}'].mode = this.value; if(window._setVoxViewMode) window._setVoxViewMode(this.value === 'chord' ? 'chor' : 'solo', 'anatomy-canvas-${pano.id}', '${pano.id}', { skipAudioSync: true }); if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}'); if(window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${pano.id}');">
                             <option value="chord" ${s.mode === 'chord' ? 'selected' : ''}>${t.mod_gleich || "Akkord"}</option>
                             <option value="lr" ${s.mode === 'lr' ? 'selected' : ''}>${t.mod_lr || "L -> R"}</option>
                             <option value="rl" ${s.mode === 'rl' ? 'selected' : ''}>${t.mod_rl || "R -> L"}</option>
@@ -1787,7 +1842,7 @@ window.jodelComposeVinyl = async function() {
             });
         }
         if (window.vinylJodelSequence && typeof window.ChimeraJodelBridge.prefetchVinylHq === 'function') {
-            void window.ChimeraJodelBridge.prefetchVinylHq(window.vinylJodelSequence, 0, 2, voiceVal);
+            void window.ChimeraJodelBridge.prefetchVinylHq(window.vinylJodelSequence, 0, 2, voiceVal, window._getVoxModeForTarget(null) === 'solo');
         }
     } catch (e) {
         console.error("Fehler bei Chimera Vinyl Jodel Generierung:", e);
@@ -2207,7 +2262,8 @@ window.playJodelVinyl = async function() {
     try {
         await window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
             speedMultiplier: rpm / 33.0,
-            body: { female: voiceVal, child: 0 }
+            body: { female: voiceVal, child: 0 },
+            solo: window._getVoxModeForTarget(null) === 'solo'
         }, {
             onComplete: () => {
                 if (typeof window.stopVinylRotation === 'function') {

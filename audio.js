@@ -621,8 +621,12 @@ window.playJodelPanoAudio = async function(panoId) {
     }
 
     try {
+        const soloFlag = (typeof window._getVoxModeForTarget === 'function')
+            ? (window._getVoxModeForTarget(panoId) === 'solo')
+            : Boolean(window.activeSynth && window.activeSynth[panoId] && window.activeSynth[panoId].mode !== 'chord');
         await window.ChimeraJodelBridge.playPlan(sequence, {
-            body: { female: activeVoice, child: 0 }
+            body: { female: activeVoice, child: 0 },
+            solo: soloFlag
         }, {
             onComplete: () => {
                 if (btnPlay) {
@@ -990,7 +994,8 @@ window.updateVinylAudioSpeed = function(newRPM) {
             window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
                 speedMultiplier: rpm / 33.0,
                 startOffsetSec,
-                body: { female: voiceVal, child: 0 }
+                body: { female: voiceVal, child: 0 },
+                solo: (typeof window._getVoxModeForTarget === 'function') ? (window._getVoxModeForTarget(null) === 'solo') : (window._vinylJodelMode !== 'chor')
             }, {
                 onComplete: () => {
                     if (typeof window.stopVinylRotation === 'function') window.stopVinylRotation();

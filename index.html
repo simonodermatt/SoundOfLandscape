@@ -706,7 +706,15 @@
                                 </label>
                             </div>
 
-                            <!-- Chimera Jodel Voice & Jump Controls -->
+                            <!-- Chimera Jodel Mode, Voice & Jump Controls -->
+                            <div class="flex flex-wrap items-center justify-between gap-2 bg-cavity-black border border-border-hardware px-2.5 py-2 text-[10px] text-text-dim uppercase">
+                                <span class="font-bold tracking-wider text-text-chalk">Jodel-Stimme</span>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" data-vox-scope="vinyl" data-vox-mode="solo" onclick="if(window._setVoxViewMode) window._setVoxViewMode('solo', 'vinyl-anatomy-canvas', null)" style="background:#FF6600; color:#111111; border:1px solid #FF6600;" class="px-2.5 py-1 text-[10px] font-bold uppercase cursor-pointer">SOLO (1x)</button>
+                                    <button type="button" data-vox-scope="vinyl" data-vox-mode="chor" onclick="if(window._setVoxViewMode) window._setVoxViewMode('chor', 'vinyl-anatomy-canvas', null)" style="background:#14171c; color:#d4d4d8; border:1px solid #333333;" class="px-2.5 py-1 text-[10px] font-bold uppercase cursor-pointer">CHOR (4x)</button>
+                                </div>
+                            </div>
+
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <label class="flex flex-col gap-1.5 min-w-0 bg-cavity-black border border-border-hardware px-2.5 py-2 text-[10px] text-text-dim uppercase">
                                     <span class="flex items-center justify-between gap-2 whitespace-nowrap">
@@ -1001,21 +1009,21 @@
 <!-- Audio Engines & Chimera Vocal Synth + Anatomy -->
 <script src="warmSynthEngine.js?v=5"></script>
 <script src="experimental/chimera-jodel/dist/chimera-anatomy.js?v=4"></script>
-<script src="experimental/chimera-jodel/chimera-jodel-bridge.js?v=22"></script>
+<script src="experimental/chimera-jodel/chimera-jodel-bridge.js?v=23"></script>
 
 <!-- Core App Modules -->
 <script src="config.js?v=7"></script>
 <script src="lang.js?v=13"></script>
 <script src="exporter.js?v=4"></script>
 <script src="api.js?v=16"></script>
-<script src="audio.js?v=17"></script>
+<script src="audio.js?v=18"></script>
 <script src="relief.js?v=2"></script>
 <script src="midi.js?v=2"></script>
 <script src="prismChordEngine.js?v=3"></script>
 <script src="prismSynthEngine.js?v=2"></script>
 <script src="prismVisualiser.js?v=3"></script>
 <script src="prismAppBridge.js?v=3"></script>
-<script src="ui.js?v=28"></script>
+<script src="ui.js?v=29"></script>
 <script src="pwa.js?v=3"></script>
 
 <!-- Non-conflicting Shell Fallbacks (overridden if Stage 2 JS defines them) -->
