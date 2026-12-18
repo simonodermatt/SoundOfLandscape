@@ -2176,9 +2176,10 @@
         const scaleName = (synthSettings.scale || 'pentatonic').toLowerCase();
         const scale = SCALES[scaleName] || SCALES.pentatonic;
         const octaves = Math.max(1, Math.min(6, parseInt(synthSettings.oktaven ?? synthSettings.octaves, 10) || 4));
-        const baseMidi = 48 + Math.max(0, octaves - 3) * 3;
+        const mutation = Math.max(0.5, Math.min(1.5, Number(synthSettings.mutation) || 1.0));
         const voiceChar = options.voiceCharacter !== undefined ? options.voiceCharacter : currentVoiceMorph;
         const jumpIntensity = options.jumpIntensity !== undefined ? options.jumpIntensity : 0.7;
+        const baseMidi = Math.round(47 + voiceChar * 9 + Math.max(0, octaves - 3) * 2);
 
         const { min: globalMinY, max: globalMaxY } = getArrayMinMax(kurve);
         const globalSpan = (globalMaxY - globalMinY) || 1;
@@ -2255,8 +2256,9 @@
             const relAvg = ((globalMaxY - avgY) / globalSpan) * 100;
             const isPeak = relPeak >= (100 - relValley);
 
-            const degIdx = Math.min(scale.length - 1, Math.max(0, Math.floor((Math.max(0, Math.min(100, relAvg)) / 100) * scale.length)));
-            const rootMidi = Math.max(45, Math.min(60, Math.round(baseMidi + scale[degIdx])));
+            const scaledAvg = Math.max(0, Math.min(100, 50 + (relAvg - 50) * mutation));
+            const degIdx = Math.min(scale.length - 1, Math.max(0, Math.floor((scaledAvg / 100) * scale.length)));
+            const rootMidi = Math.max(45, Math.min(64, Math.round(baseMidi + scale[degIdx])));
             const intervals = relPeak >= 78
                 ? [0, 7, 12, 19]
                 : [0, 7, 12, isMinor ? 15 : 16];
@@ -2323,15 +2325,19 @@
             });
 
             // Dedizierte 1-stimmige Solo-Jodelstimme pro Rille (Brust -> optional Falsett-Sprung -> Ausklang)
-            const soloJumpSemis = isPeak
-                ? (jumpIntensity >= 0.7 ? 12 : (jumpIntensity >= 0.35 ? 9 : 7))
-                : (isMinor ? 3 : 4);
-            const soloPeakMidi = Math.min(82, Math.max(45, rootMidi + soloJumpSemis));
-            const soloFalsetto = Boolean(isPeak && jumpIntensity >= 0.35);
+            const octSpread = Math.round((octaves - 1) * 1.4);
+            const soloJumpSemis = jumpIntensity < 0.15
+                ? (isMinor ? 3 : 4)
+                : (isPeak
+                    ? Math.min(19, Math.round(4 + jumpIntensity * 8 + octSpread))
+                    : (jumpIntensity >= 0.65 ? (isMinor ? 5 : 7) : (isMinor ? 3 : 4)));
+            const maxSoloMidi = Math.round(77 + voiceChar * 7);
+            const soloPeakMidi = Math.min(maxSoloMidi, Math.max(45, rootMidi + soloJumpSemis));
+            const soloFalsetto = Boolean(jumpIntensity >= 0.25 && (isPeak || soloJumpSemis >= 9));
             const soloHoldVowel = soloFalsetto ? (sIdx % 2 === 0 ? 'i' : 'e') : (sIdx % 2 === 0 ? 'o' : 'u');
             const soloFemale = soloFalsetto
                 ? Math.min(0.95, Math.max(0.45, voiceChar + 0.18))
-                : Math.max(0.05, Math.min(0.85, voiceChar));
+                : Math.max(0.05, Math.min(0.90, voiceChar));
             const soloVoice = {
                 voiceIndex: 0,
                 kind: isPeak ? 'peak' : 'valley',
