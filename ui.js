@@ -536,10 +536,21 @@ window.invalidatePanoJodelSequence = function(panoId) {
     if (window.panoJodelSequences && window.panoJodelSequences[panoId]) {
         window.panoJodelSequences[panoId] = null;
     }
+    if (window.ChimeraJodelBridge && typeof window.ChimeraJodelBridge.cancelHqRender === 'function') {
+        try { window.ChimeraJodelBridge.cancelHqRender(); } catch (_) {}
+    }
     const jodelBtn = document.getElementById(`btn-jodel-compose-${panoId}`);
     if (jodelBtn) {
         jodelBtn.style.background = '';
         jodelBtn.style.color = '';
+    }
+    const hqBtn = document.getElementById(`btn-hq-wasm-${panoId}`);
+    if (hqBtn) {
+        hqBtn.style.background = '#1a1c20';
+        hqBtn.style.color = '#e5e0d8';
+        hqBtn.style.borderColor = '#444';
+        hqBtn.innerText = 'HQ WASM';
+        hqBtn.disabled = false;
     }
 };
 
@@ -766,16 +777,58 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
         }
     }
 
+    const rawTele = typeof window.ChimeraJodelBridge.getRawTelemetry === 'function'
+        ? window.ChimeraJodelBridge.getRawTelemetry()
+        : null;
+    const stepMeta = typeof window.ChimeraJodelBridge.getCurrentStepMeta === 'function'
+        ? window.ChimeraJodelBridge.getCurrentStepMeta()
+        : null;
+    const syllableLabel = typeof window.ChimeraJodelBridge.getCurrentSyllableLabel === 'function'
+        ? window.ChimeraJodelBridge.getCurrentSyllableLabel()
+        : '';
+
     return {
-        telemetry: typeof window.ChimeraJodelBridge.getRawTelemetry === 'function'
-            ? window.ChimeraJodelBridge.getRawTelemetry()
-            : null,
+        telemetry: rawTele,
         body: defaultBody,
         sampleRate,
-        syllableLabel: typeof window.ChimeraJodelBridge.getCurrentSyllableLabel === 'function'
-            ? window.ChimeraJodelBridge.getCurrentSyllableLabel()
-            : ''
+        syllableLabel,
+        faces: [{
+            telemetry: rawTele,
+            body: defaultBody,
+            sampleRate,
+            syllableLabel,
+            vowel: stepMeta ? stepMeta.vowel : undefined,
+            kind: stepMeta ? stepMeta.kind : undefined,
+            f0Hz: stepMeta ? stepMeta.f0Hz : 0,
+            playing: Boolean(stepMeta ? stepMeta.playing : (status && status.playing))
+        }]
     };
+};
+
+window._mountSafeAnatomyCanvas = async function(canvas, wasmSource, getState) {
+    if (!canvas || !window.ChimeraAnatomy || typeof window.ChimeraAnatomy.mountAnatomyCanvas !== 'function') {
+        return null;
+    }
+    if (!canvas._origGetBoundingClientRect && typeof canvas.getBoundingClientRect === 'function') {
+        const origRect = canvas.getBoundingClientRect.bind(canvas);
+        canvas._origGetBoundingClientRect = origRect;
+        // Backing-Pixel auf <= 760x250 begrenzen, damit der Glow-Shader flüssig bei ~60 FPS bleibt
+        canvas.getBoundingClientRect = () => {
+            const r = origRect();
+            const dpr = Math.min(2, window.devicePixelRatio || 1);
+            const maxCssW = Math.max(240, Math.round(760 / dpr));
+            const maxCssH = Math.max(120, Math.round(250 / dpr));
+            const rawW = r.width || canvas.clientWidth || 320;
+            const rawH = r.height || canvas.clientHeight || 200;
+            const scale = Math.min(1, maxCssW / Math.max(1, rawW), maxCssH / Math.max(1, rawH));
+            return {
+                top: r.top, left: r.left, right: r.right, bottom: r.bottom, x: r.x, y: r.y,
+                width: Math.max(120, Math.round(rawW * scale)),
+                height: Math.max(120, Math.round(rawH * scale))
+            };
+        };
+    }
+    return await window.ChimeraAnatomy.mountAnatomyCanvas(canvas, wasmSource, getState);
 };
 
 window._getChimeraWasmSource = async function() {
@@ -815,7 +868,7 @@ window.startPanoAnatomyView = async function(panoId) {
     try {
         const wasmSource = await window._getChimeraWasmSource();
         if (!wasmSource) return null;
-        const ctrl = await window.ChimeraAnatomy.mountAnatomyCanvas(
+        const ctrl = await window._mountSafeAnatomyCanvas(
             canvas,
             wasmSource,
             () => window._getChimeraAnatomyState(panoId)
@@ -874,7 +927,7 @@ window.startVinylAnatomyView = async function() {
     try {
         const wasmSource = await window._getChimeraWasmSource();
         if (!wasmSource) return null;
-        const ctrl = await window.ChimeraAnatomy.mountAnatomyCanvas(
+        const ctrl = await window._mountSafeAnatomyCanvas(
             canvas,
             wasmSource,
             () => window._getChimeraAnatomyState(null)
@@ -1055,15 +1108,16 @@ window.getPopupHTML = function(pano) {
                 <button type="button" class="icon-btn" id="save-btn-${pano.id}" title="${escapeUiHtml(t.hint_save || 'Save')}" onclick="window.savePreset('${pano.id}')">⚑</button>
             </div>
 
-            <div class="chimera-voice-bar" style="display:flex; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
-                <label style="flex:1; display:flex; flex-direction:column; gap:2px;">
+            <div class="chimera-voice-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
+                <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
                     <span>${t.jodel_voice_label || 'Stimme (M↔F)'}: <strong id="lbl-voice-${pano.id}" style="color:#00BFFF;">${Math.round(((s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25)) * 100)}%</strong></span>
                     <input type="range" id="range_voice_${pano.id}" min="0" max="1" step="0.05" value="${s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].voiceCharacter = parseFloat(this.value); document.getElementById('lbl-voice-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.ChimeraJodelBridge){ window.ChimeraJodelBridge.setVoiceCharacter(parseFloat(this.value)); }">
                 </label>
-                <label style="flex:1; display:flex; flex-direction:column; gap:2px;">
+                <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
                     <span>${t.jodel_jump_label || 'Jodelsprung'}: <strong id="lbl-jump-${pano.id}" style="color:#00BFFF;">${Math.round(((s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70)) * 100)}%</strong></span>
                     <input type="range" id="range_jump_${pano.id}" min="0" max="1" step="0.05" value="${s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].jumpIntensity = parseFloat(this.value); document.getElementById('lbl-jump-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
                 </label>
+                <button type="button" id="btn-hq-wasm-${pano.id}" onclick="window.renderPanoHqCache('${pano.id}')" title="Optional: Volle Chimera-WASM-Qualität einmalig im Hintergrund rendern &amp; cachen" style="padding:5px 8px; background:#1a1c20; border:1px solid #444; color:#e5e0d8; font-size:9px; font-weight:bold; cursor:pointer; white-space:nowrap;">HQ WASM</button>
             </div>
 
             <div class="presets-section">
@@ -1200,6 +1254,77 @@ window.generateVinyl = async function() {
     window.vinylJodelSequence = null; // Reset Jodel sequence on new generation
     if (typeof window.invalidateVinylJodelSequence === 'function') window.invalidateVinylJodelSequence();
     window.drawVinylCanvas();
+};
+
+window.renderPanoHqCache = async function(panoId) {
+    const btn = document.getElementById(`btn-hq-wasm-${panoId}`);
+    if (!window.ChimeraJodelBridge || typeof window.ChimeraJodelBridge.renderHqToCache !== 'function') {
+        alert('Chimera HQ-Renderer ist nicht verfügbar.');
+        return;
+    }
+    if (btn && btn.dataset.rendering === '1') {
+        window.ChimeraJodelBridge.cancelHqRender();
+        return;
+    }
+
+    let sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
+    if (!sequence || sequence.engine !== 'chimera') {
+        if (typeof window.jodelComposePano === 'function') {
+            await window.jodelComposePano(panoId);
+            sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
+        }
+    }
+    if (!sequence || sequence.engine !== 'chimera') return;
+
+    const activeVoice = (window.activeSynth && window.activeSynth[panoId] && window.activeSynth[panoId].voiceCharacter !== undefined)
+        ? window.activeSynth[panoId].voiceCharacter
+        : (sequence.body ? sequence.body.female : 0.25);
+
+    if (btn) {
+        btn.dataset.rendering = '1';
+        btn.innerText = 'HQ 0%';
+        btn.style.background = '#2a1a0e';
+        btn.style.borderColor = '#FF6600';
+        btn.style.color = '#FF6600';
+    }
+
+    try {
+        await window.ChimeraJodelBridge.renderHqToCache(sequence, {
+            body: { female: activeVoice, child: 0 }
+        }, (progress) => {
+            const pct = Math.min(100, Math.round((progress || 0) * 100));
+            if (btn) btn.innerText = `HQ ${pct}%`;
+            if (typeof window.setTelemetryState === 'function') {
+                window.setTelemetryState(`STATUS: HQ RENDER // ${pct}%`, 'ENGINE: CHIMERA WASM');
+            }
+        });
+        if (btn) {
+            btn.dataset.rendering = '0';
+            btn.innerText = 'HQ ✓';
+            btn.style.background = '#FF6600';
+            btn.style.borderColor = '#FF6600';
+            btn.style.color = '#111111';
+        }
+        if (typeof window.setTelemetryState === 'function') {
+            window.setTelemetryState('STATUS: READY // HQ WASM CACHED', 'ENGINE: HQ CACHE');
+        }
+    } catch (e) {
+        if (btn) {
+            btn.dataset.rendering = '0';
+            btn.innerText = 'HQ WASM';
+            btn.style.background = '#1a1c20';
+            btn.style.borderColor = '#444';
+            btn.style.color = '#e5e0d8';
+        }
+        if (e && String(e.message || e).includes('abgebrochen')) {
+            if (typeof window.setTelemetryState === 'function') {
+                window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+            }
+            return;
+        }
+        console.warn('HQ WASM Render Fehler:', e);
+        alert('HQ WASM Render fehlgeschlagen: ' + (e && e.message ? e.message : e));
+    }
 };
 
 window.panoJodelSequences = {};

@@ -392,8 +392,8 @@
     root.exportPanoWav = async function(panoId) {
         if (root.ChimeraJodelBridge && typeof root.ChimeraJodelBridge.getStatus === 'function') {
             const st = root.ChimeraJodelBridge.getStatus();
-            if (st && st.playing && st.engineMode === 'chimera-wasm') {
-                alert('Chimera Jodel AudioWorklet läuft in Echtzeit. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Stream direkt als WAV mitzuschneiden.');
+            if (st && st.playing && (st.engineMode === 'chimera-wasm' || st.engineMode === 'chimera-samples')) {
+                alert('Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.');
                 return;
             }
         }
@@ -589,7 +589,7 @@
             return;
         }
         if (root.isPlayingJodelVinyl || (root.ChimeraJodelBridge && typeof root.ChimeraJodelBridge.getStatus === 'function' && root.ChimeraJodelBridge.getStatus().playing)) {
-            alert('Chimera Jodel AudioWorklet läuft in Echtzeit. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Stream direkt als WAV mitzuschneiden.');
+            alert('Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.');
             return;
         }
 
