@@ -91,6 +91,7 @@
     let isPlayingState = false;
     let speakIdCounter = 0;
     let activeUiTimers = [];
+    let vinylChoirTimer = null;
     let telemetryListeners = new Set();
     let lastTelemetry = null;
     let lastRawTelemetry = null;
@@ -1022,6 +1023,10 @@
      */
     function stop() {
         clearUiTimers();
+        if (vinylChoirTimer) {
+            clearInterval(vinylChoirTimer);
+            vinylChoirTimer = null;
+        }
         isPlayingState = false;
         usingCachedHqEngine = false;
         currentSyllableLabel = '';
@@ -1406,23 +1411,25 @@
             const lpCutoff = Math.max(1500, Math.min(3800, freq * (step.isFalsetto ? 4.2 : 3.4)));
             const targetAmp = basePeakAmp * (step.isFalsetto ? 1.05 : 0.92);
 
+            const adjDur = Math.max(0.02, adjEnd - adjStart);
             if (!firstSet) {
                 triOsc.frequency.setValueAtTime(freq, adjStart);
                 sawOsc.frequency.setValueAtTime(freq, adjStart);
                 warmthLp.frequency.setValueAtTime(lpCutoff, adjStart);
                 vowelEq.frequency.setValueAtTime(eqFreq, adjStart);
-                env.gain.linearRampToValueAtTime(targetAmp, adjStart + (isChordVoice ? 0.055 : 0.025));
+                const attackEnd = adjStart + Math.min(adjDur * 0.45, isChordVoice ? 0.055 : 0.025);
+                env.gain.linearRampToValueAtTime(targetAmp, attackEnd);
                 firstSet = true;
             } else {
-                triOsc.frequency.linearRampToValueAtTime(freq, adjStart + glide);
-                sawOsc.frequency.linearRampToValueAtTime(freq, adjStart + glide);
-                warmthLp.frequency.linearRampToValueAtTime(lpCutoff, adjStart + glide);
-                vowelEq.frequency.linearRampToValueAtTime(eqFreq, adjStart + glide);
-                env.gain.linearRampToValueAtTime(targetAmp, adjStart + 0.035);
+                const safeGlide = Math.min(adjDur * 0.5, glide);
+                triOsc.frequency.linearRampToValueAtTime(freq, adjStart + safeGlide);
+                sawOsc.frequency.linearRampToValueAtTime(freq, adjStart + safeGlide);
+                warmthLp.frequency.linearRampToValueAtTime(lpCutoff, adjStart + safeGlide);
+                vowelEq.frequency.linearRampToValueAtTime(eqFreq, adjStart + safeGlide);
+                env.gain.linearRampToValueAtTime(targetAmp, adjStart + Math.min(adjDur * 0.45, 0.035));
             }
 
             // Sanftes Chor-Vibrato (±12..16¢) vs Solo-Jodel-Vibrato (±30..42¢) auf längeren Tönen
-            const adjDur = adjEnd - adjStart;
             if (adjDur >= 0.45) {
                 const vibPeak = isChordVoice
                     ? Math.round(12 + jumpInt * 5)
@@ -1626,8 +1633,7 @@
         }
         if (!kurve || kurve.length === 0 || maxCount <= 0) return [];
         const win = Math.max(1, (sensibility || 0) + 2);
-        const maxY = Math.max(...kurve);
-        const minY = Math.min(...kurve);
+        const { min: minY, max: maxY } = getArrayMinMax(kurve);
         const span = (maxY - minY) || 1;
         const candidates = [];
 
@@ -1684,8 +1690,7 @@
         const voiceChar = options.voiceCharacter !== undefined ? options.voiceCharacter : currentVoiceMorph;
         const jumpIntensity = options.jumpIntensity !== undefined ? options.jumpIntensity : 0.7;
 
-        const maxY = Math.max(...kurve);
-        const minY = Math.min(...kurve);
+        const { min: minY, max: maxY } = getArrayMinMax(kurve);
         const ySpan = (maxY - minY) || 1;
 
         let points = [];
@@ -1937,6 +1942,235 @@
         }
 
         return { sequence, bpm, mode, jumpIntensity, chordVoices, body: { female: voiceChar, child: 0 } };
+    }
+
+    function getArrayMinMax(arr) {
+        let min = Infinity;
+        let max = -Infinity;
+        for (let i = 0; i < arr.length; i++) {
+            const v = Number(arr[i]);
+            if (!Number.isFinite(v)) continue;
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+        if (min === Infinity) return { min: 0, max: 0 };
+        return { min, max };
+    }
+
+    /**
+     * Erzeugt pro Panorama-Segment in `vinylSegments` exakt 1 offenen 4-stimmigen Alpen-Jodel-Akkord
+     * mit proportionaler Segment-Dauer (oder gleichmäßige Chunks falls `vinylSegments` leer ist).
+     */
+    async function planVinylChords(vinylSegments, vinylArray, synthSettings = {}, options = {}) {
+        const rawArr = Array.isArray(vinylArray) ? vinylArray : [];
+        const kurve = [];
+        for (let i = 0; i < rawArr.length; i++) {
+            const pt = rawArr[i];
+            if (typeof pt === 'number') {
+                if (Number.isFinite(pt)) kurve.push(pt);
+            } else if (pt && typeof pt === 'object') {
+                const v = (pt.y !== undefined && Number.isFinite(Number(pt.y))) ? Number(pt.y) : Number(pt.rawY);
+                if (Number.isFinite(v)) kurve.push(v);
+            }
+        }
+        if (kurve.length < 4) {
+            throw new Error("Zu wenige Vinyl-Konturpunkte für Chimera Jodel-Akkorde.");
+        }
+
+        const totalLen = kurve.length;
+        const defaultVinylDur = ((root.vinylTotalRotations || 20) / 33) * 60;
+        const totalDurationSec = Math.max(4.0, Number(options.targetDurationSec) || defaultVinylDur);
+
+        const scaleName = (synthSettings.scale || 'pentatonic').toLowerCase();
+        const scale = SCALES[scaleName] || SCALES.pentatonic;
+        const octaves = Math.max(1, Math.min(6, parseInt(synthSettings.oktaven ?? synthSettings.octaves, 10) || 4));
+        const baseMidi = 48 + Math.max(0, octaves - 3) * 3;
+        const voiceChar = options.voiceCharacter !== undefined ? options.voiceCharacter : currentVoiceMorph;
+        const jumpIntensity = options.jumpIntensity !== undefined ? options.jumpIntensity : 0.7;
+
+        const { min: globalMinY, max: globalMaxY } = getArrayMinMax(kurve);
+        const globalSpan = (globalMaxY - globalMinY) || 1;
+
+        let segList;
+        if (Array.isArray(vinylSegments) && vinylSegments.length > 0) {
+            segList = vinylSegments;
+        } else {
+            const chunkCount = Math.max(4, Math.min(48, Math.round(totalLen / 2400)));
+            segList = [];
+            for (let i = 0; i < chunkCount; i++) {
+                const sIdx = Math.floor((i * totalLen) / chunkCount);
+                const eIdx = Math.max(sIdx + 1, Math.floor(((i + 1) * totalLen) / chunkCount));
+                segList.push({
+                    panoId: null,
+                    titel: `Rille ${i + 1}`,
+                    startIdx: sIdx,
+                    endIdx: eIdx
+                });
+            }
+        }
+
+        const prepared = [];
+        let totalCoveredLen = 0;
+        for (let i = 0; i < segList.length; i++) {
+            const seg = segList[i] || {};
+            const startIdx = Math.max(0, Math.min(totalLen - 1, Math.floor(Number(seg.startIdx) || 0)));
+            const endIdx = Math.max(startIdx + 1, Math.min(totalLen, Math.ceil(Number(seg.endIdx) || totalLen)));
+            const segLen = endIdx - startIdx;
+            if (segLen <= 0) continue;
+            totalCoveredLen += segLen;
+            prepared.push({
+                panoId: seg.panoId || null,
+                titel: String(seg.titel || seg.panoId || `Panorama ${i + 1}`).trim(),
+                startIdx,
+                endIdx,
+                segLen
+            });
+        }
+
+        if (prepared.length === 0) {
+            throw new Error("Keine gültigen Vinyl-Segmente für Jodel-Akkorde vorhanden.");
+        }
+
+        const bpm = 120;
+        const beatSec = 60 / bpm;
+        const isMinor = (scaleName === 'minor' || scaleName === 'dorian' || scaleName === 'hirajoshi');
+        const PAN_4 = [-0.55, -0.18, 0.18, 0.55];
+
+        const chordSegments = [];
+        const notes = [];
+        let accTimeSec = 0;
+
+        for (let sIdx = 0; sIdx < prepared.length; sIdx++) {
+            const seg = prepared[sIdx];
+            const segDurSec = Math.max(0.4, (seg.segLen / Math.max(1, totalCoveredLen)) * totalDurationSec);
+
+            let minLocal = Infinity;
+            let maxLocal = -Infinity;
+            let minLocalIdx = seg.startIdx;
+            let maxLocalIdx = seg.startIdx;
+            let sumLocal = 0;
+            for (let k = seg.startIdx; k < seg.endIdx; k++) {
+                const v = kurve[k];
+                sumLocal += v;
+                if (v < minLocal) { minLocal = v; minLocalIdx = k; }
+                if (v > maxLocal) { maxLocal = v; maxLocalIdx = k; }
+            }
+
+            const relPeak = ((globalMaxY - minLocal) / globalSpan) * 100;
+            const relValley = ((globalMaxY - maxLocal) / globalSpan) * 100;
+            const avgY = sumLocal / seg.segLen;
+            const relAvg = ((globalMaxY - avgY) / globalSpan) * 100;
+            const isPeak = relPeak >= (100 - relValley);
+
+            const degIdx = Math.min(scale.length - 1, Math.max(0, Math.floor((Math.max(0, Math.min(100, relAvg)) / 100) * scale.length)));
+            const rootMidi = Math.max(45, Math.min(60, Math.round(baseMidi + scale[degIdx])));
+            const intervals = relPeak >= 78
+                ? [0, 7, 12, 19]
+                : [0, 7, 12, isMinor ? 15 : 16];
+
+            const pickUpSec = Math.min(0.22, segDurSec * 0.14);
+            const tailSec = Math.min(0.35, segDurSec * 0.18);
+            const holdSec = Math.max(0.18, segDurSec - pickUpSec - tailSec);
+
+            const chordVoices = intervals.map((interval, vIdx) => {
+                const mainMidi = Math.min(85, Math.max(45, rootMidi + interval));
+                const isFalsetto = (vIdx >= 2) || (isPeak && vIdx === 1);
+                const spreadOffset = (vIdx % 2 === 0 ? -0.05 : 0.05);
+                const rawFemale = isFalsetto
+                    ? Math.min(0.95, Math.max(0.48, voiceChar + 0.22 + spreadOffset))
+                    : Math.max(0.05, Math.min(0.52, voiceChar - 0.18 + spreadOffset));
+                const introMidi = Math.max(45, rootMidi + (vIdx >= 2 ? 12 : 0));
+                const endMidi = Math.max(45, rootMidi + (vIdx >= 3 ? 12 : (vIdx >= 1 ? 7 : 0)));
+                const introVowel = isFalsetto ? 'o' : 'u';
+                const holdVowel = isFalsetto ? (vIdx % 2 === 0 ? 'i' : 'e') : (vIdx % 2 === 0 ? 'o' : 'u');
+                const endVowel = 'u';
+
+                const voiceNotes = [
+                    {
+                        midi: introMidi,
+                        beats: pickUpSec / beatSec,
+                        rampIn: 0.025,
+                        isFalsetto: false,
+                        vowel: introVowel,
+                        syl: makeSyllable('jo', ['j'], introVowel, 0, false, false),
+                        durationSec: pickUpSec
+                    },
+                    {
+                        midi: mainMidi,
+                        beats: holdSec / beatSec,
+                        rampIn: isFalsetto ? 0.022 : 0.035,
+                        isFalsetto,
+                        vowel: holdVowel,
+                        syl: makeSyllable(isFalsetto ? 'hi' : 'jo', [isFalsetto ? 'h' : 'j'], holdVowel, 1, false, false),
+                        durationSec: holdSec
+                    },
+                    {
+                        midi: endMidi,
+                        beats: tailSec / beatSec,
+                        rampIn: 0.05,
+                        isFalsetto: false,
+                        vowel: endVowel,
+                        syl: makeSyllable('du', ['d'], endVowel, 0, true, true),
+                        durationSec: tailSec
+                    }
+                ];
+
+                return {
+                    voiceIndex: vIdx,
+                    kind: isFalsetto ? 'peak' : 'valley',
+                    midi: mainMidi,
+                    f0Hz: Math.round(440 * Math.pow(2, (mainMidi - 69) / 12) * 10) / 10,
+                    vowel: holdVowel,
+                    isFalsetto,
+                    pan: PAN_4[vIdx] || 0,
+                    body: { female: Math.round(rawFemale * 100) / 100, child: 0 },
+                    syllableLabel: `/${holdVowel}/ ${isFalsetto ? 'FALSETT' : 'BRUST'}`,
+                    notes: voiceNotes
+                };
+            });
+
+            chordSegments.push({
+                index: sIdx,
+                panoId: seg.panoId,
+                titel: seg.titel,
+                startTimeSec: accTimeSec,
+                durationSec: segDurSec,
+                kind: isPeak ? 'peak' : 'valley',
+                rootMidi,
+                chordVoices
+            });
+
+            const chosenX = isPeak ? minLocalIdx : maxLocalIdx;
+            const chosenY = isPeak ? minLocal : maxLocal;
+            notes.push({
+                midi: rootMidi,
+                beats: segDurSec / beatSec,
+                vowel: isPeak ? 'i' : 'o',
+                isFalsetto: isPeak,
+                point: {
+                    x: chosenX,
+                    y: chosenY,
+                    hoehe: isPeak ? relPeak : relValley,
+                    kind: isPeak ? 'peak' : 'valley'
+                }
+            });
+
+            accTimeSec += segDurSec;
+        }
+
+        return {
+            engine: 'chimera',
+            version: 3,
+            mode: 'vinyl_chords',
+            isVinyl: true,
+            isVinylChords: true,
+            bpm,
+            totalTime: accTimeSec,
+            body: { female: voiceChar, child: 0 },
+            jumpIntensity,
+            chordSegments,
+            notes
+        };
     }
 
     /**
@@ -2273,12 +2507,173 @@
     }
 
     /**
+     * Spielt eine Vinyl-Jodel-Akkordfolge mit Lookahead-Scheduler (50 ms) und
+     * automatischer Segment-Knoten-Bereinigung ab (speichersicher für 15+ Min.).
+     */
+    async function playVinylChordsPlan(chimeraSeq, options = {}, callbacks = {}) {
+        stop();
+
+        const segments = chimeraSeq.chordSegments;
+        const speedMultiplier = Math.max(1 / 33, Math.min(3.5, Number(options.speedMultiplier) || 1.0));
+        const startOffsetOrigSec = Math.max(0, Number(options.startOffsetSec) || 0);
+        const startOffsetSec = startOffsetOrigSec / speedMultiplier;
+        const effectiveBpm = (chimeraSeq.bpm || 120) * speedMultiplier;
+        const jumpInt = chimeraSeq.jumpIntensity !== undefined ? chimeraSeq.jumpIntensity : 0.7;
+        const seqFemale = (chimeraSeq.body && Number.isFinite(chimeraSeq.body.female)) ? chimeraSeq.body.female : currentVoiceMorph;
+        const optBody = options.body || chimeraSeq.body || { female: currentVoiceMorph, child: 0 };
+        const femaleDelta = (Number.isFinite(optBody.female) ? optBody.female : seqFemale) - seqFemale;
+
+        const ctx = getOrCreateAudioContext(null);
+        audioCtx = ctx;
+        if (ctx && ctx.state === 'suspended') {
+            try { await ctx.resume(); } catch (_) {}
+        }
+
+        const atlas = await ensureSampleAtlasLoaded();
+        if (atlas) {
+            usingSampleEngine = true;
+            usingFallbackEngine = false;
+            currentSampleRate = atlas.sampleRate;
+        } else {
+            usingFallbackEngine = true;
+            usingSampleEngine = false;
+        }
+
+        const playFn = atlas ? playSampleJodelNotes : playFallbackFormantNotes;
+        const totalOrigSec = chimeraSeq.totalTime || segments.reduce((sum, s) => sum + (s.durationSec || 0), 0);
+        const totalScaledSec = totalOrigSec / speedMultiplier;
+
+        let firstIdx = segments.findIndex(seg => ((seg.startTimeSec + seg.durationSec) / speedMultiplier) > startOffsetSec);
+        if (firstIdx < 0) firstIdx = Math.max(0, segments.length - 1);
+
+        const startCtxTime = ctx.currentTime + 0.045;
+        const totalEndCtxTime = startCtxTime + Math.max(0.2, totalScaledSec - startOffsetSec) + 0.18;
+        let nextIdx = firstIdx;
+
+        isPlayingState = true;
+        usingCachedHqEngine = false;
+
+        function activateSegmentTelemetry(seg) {
+            if (!isPlayingState) return;
+            const isPeak = seg.kind === 'peak';
+            const voices = seg.chordVoices || [];
+            activeChoirFaces = voices.map((v, idx) => ({
+                voiceIndex: idx,
+                telemetry: null,
+                body: {
+                    female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) || 0.4) + femaleDelta)),
+                    child: 0
+                },
+                sampleRate: currentSampleRate,
+                syllableLabel: v.syllableLabel || `/${v.vowel || 'o'}/`,
+                vowel: v.vowel || 'o',
+                kind: v.kind || (v.isFalsetto ? 'peak' : 'valley'),
+                f0Hz: v.f0Hz || 220,
+                playing: true
+            }));
+            currentSyllableLabel = `${seg.titel || 'Vinyl'} · ${isPeak ? 'FALSETT' : 'BRUST'}`;
+            const leadVoice = voices[voices.length - 1] || voices[0];
+            currentStepMeta = {
+                vowel: (leadVoice && leadVoice.vowel) || (isPeak ? 'i' : 'o'),
+                kind: isPeak ? 'peak' : 'valley',
+                f0Hz: (leadVoice && leadVoice.f0Hz) || 220,
+                playing: true
+            };
+            if (typeof callbacks.onStep === 'function') {
+                try { callbacks.onStep(seg.index, seg); } catch (_) {}
+            }
+        }
+
+        function scheduleSegment(seg, segCtxStart, segOffsetSec) {
+            const voices = seg.chordVoices || [];
+            if (!voices.length) return;
+            const gainPerVoice = Math.min(0.45, 0.78 / Math.sqrt(voices.length));
+            const nodesBefore = activeFallbackNodes.length;
+
+            for (let vIdx = 0; vIdx < voices.length; vIdx++) {
+                const v = voices[vIdx];
+                const voiceBody = {
+                    female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) || currentVoiceMorph) + femaleDelta)),
+                    child: 0
+                };
+                playFn(v.notes || [], effectiveBpm, voiceBody, segOffsetSec, {
+                    panValue: v.pan || 0,
+                    gainScale: gainPerVoice,
+                    jumpIntensity: jumpInt,
+                    startAtTime: segCtxStart,
+                    isChord: true,
+                    voiceIdx: vIdx
+                });
+            }
+
+            const segNodes = activeFallbackNodes.slice(nodesBefore);
+            const segRemDurSec = Math.max(0.1, (seg.durationSec / speedMultiplier) - segOffsetSec);
+            const delayUntilStartMs = Math.max(0, (segCtxStart - ctx.currentTime) * 1000);
+
+            if (delayUntilStartMs <= 45) {
+                activateSegmentTelemetry(seg);
+            } else {
+                const telTimer = setTimeout(() => activateSegmentTelemetry(seg), delayUntilStartMs);
+                activeUiTimers.push(telTimer);
+            }
+
+            if (segNodes.length > 0) {
+                const cleanupMs = Math.max(300, delayUntilStartMs + (segRemDurSec + 0.8) * 1000);
+                const cleanupTimer = setTimeout(() => {
+                    const segSet = new Set(segNodes);
+                    segNodes.forEach(n => {
+                        try { if (typeof n.disconnect === 'function') n.disconnect(); } catch (_) {}
+                    });
+                    activeFallbackNodes = activeFallbackNodes.filter(n => !segSet.has(n));
+                    if (activeSampleTiltFilters.length > 24) {
+                        activeSampleTiltFilters = activeSampleTiltFilters.slice(-24);
+                    }
+                }, cleanupMs);
+                activeUiTimers.push(cleanupTimer);
+            }
+        }
+
+        function tickScheduler() {
+            if (!isPlayingState) return;
+            const lookaheadCtxTime = ctx.currentTime + 0.25;
+            while (nextIdx < segments.length) {
+                const seg = segments[nextIdx];
+                const segScaledStart = seg.startTimeSec / speedMultiplier;
+                const segCtxStart = startCtxTime + Math.max(0, segScaledStart - startOffsetSec);
+                if (segCtxStart > lookaheadCtxTime) break;
+
+                const segOffsetSec = (nextIdx === firstIdx) ? Math.max(0, startOffsetSec - segScaledStart) : 0;
+                scheduleSegment(seg, segCtxStart, segOffsetSec);
+                nextIdx++;
+            }
+
+            if (nextIdx >= segments.length && ctx.currentTime >= totalEndCtxTime) {
+                stop();
+                if (typeof callbacks.onComplete === 'function') {
+                    try { callbacks.onComplete(segments.length); } catch (_) {}
+                }
+            }
+        }
+
+        tickScheduler();
+        if (isPlayingState) {
+            vinylChoirTimer = setInterval(tickScheduler, 50);
+        }
+
+        return { plan: { end: totalScaledSec }, durationSec: totalScaledSec };
+    }
+
+    /**
      * Spielt ein erzeugtes oder aus Supabase geladenes Chimera-AI-Preset ab.
-     * Unterstützt Chor ('chord'), L->R, R->L, Tempo-Scaling & Start-Offset.
+     * Unterstützt Vinyl-Chords, Chor ('chord'), L->R, R->L, Tempo-Scaling & Start-Offset.
      */
     async function playPlan(chimeraSeq, options = {}, callbacks = {}) {
         if (!chimeraSeq || chimeraSeq.engine !== 'chimera' || !Array.isArray(chimeraSeq.notes) || chimeraSeq.notes.length === 0) {
             throw new Error("Ungültige oder veraltete AI-Sequenz (kein Chimera-Format).");
+        }
+
+        if (chimeraSeq.isVinylChords && Array.isArray(chimeraSeq.chordSegments) && chimeraSeq.chordSegments.length > 0) {
+            return await playVinylChordsPlan(chimeraSeq, options, callbacks);
         }
 
         if (chimeraSeq.mode === 'chord' && Array.isArray(chimeraSeq.chordVoices) && chimeraSeq.chordVoices.length > 1) {
@@ -2496,6 +2891,7 @@
         buildSequenceFromSkyline,
         normalizeContour,
         planFromContour,
+        planVinylChords,
         playPlan,
         renderHqToCache,
         hasCachedHq,

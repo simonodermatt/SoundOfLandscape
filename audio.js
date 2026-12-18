@@ -641,10 +641,12 @@ window.playVinylAudio = async function(vinylArray) {
 
     if(actx.state === 'suspended') await actx.resume();
 
-    let rpm = parseFloat(document.getElementById('range_vinyl_speed')?.value || 33);
+    let rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
     let getVinylDuration = (currentRpm) => {
-        let totalRotations = (typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20;
-        return (totalRotations / currentRpm) * 60;
+        let totalRotations = (typeof window.getVinylTotalRotations === 'function')
+            ? window.getVinylTotalRotations()
+            : ((typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20);
+        return (totalRotations / Math.max(1, currentRpm)) * 60;
     };
 
     const prismActive = (synthSettings.wave && synthSettings.wave.startsWith('prism_')) ||
@@ -690,8 +692,12 @@ window.playVinylAudio = async function(vinylArray) {
 
     if (smoothArray.length === 0) return;
 
-    let maxY = Math.max(...smoothArray);
-    let minY = Math.min(...smoothArray);
+    let maxY = -Infinity;
+    let minY = Infinity;
+    for (let i = 0; i < smoothArray.length; i++) {
+        if (smoothArray[i] > maxY) maxY = smoothArray[i];
+        if (smoothArray[i] < minY) minY = smoothArray[i];
+    }
     let span = maxY - minY || 1;
 
     let points = smoothArray.map((y, idx) => {

@@ -94,6 +94,7 @@ window.switchAppTab = function(tabName) {
         setTimeout(() => {
             if (typeof window.drawVinylCanvas === 'function') window.drawVinylCanvas();
             if (typeof window.setupVinylFaderObserver === 'function') window.setupVinylFaderObserver();
+            if (typeof window.updateVinylDurationBadge === 'function') window.updateVinylDurationBadge();
             if (typeof window.loadVinylPresets === 'function' && !window._vinylPresetsLoadedOnce) {
                 window._vinylPresetsLoadedOnce = true;
                 window.loadVinylPresets();
@@ -1261,6 +1262,27 @@ window.setupVinylFaderObserver = function() {
     }
 };
 
+window.VINYL_POINTS_PER_GROOVE = 600;
+
+window.getVinylTotalRotations = function(arrLenOverride) {
+    const len = Number.isFinite(arrLenOverride)
+        ? arrLenOverride
+        : (Array.isArray(window.vinylArray) ? window.vinylArray.length : 0);
+    if (!len || len <= 0) return 20;
+    return Math.max(4, Math.round(len / (window.VINYL_POINTS_PER_GROOVE || 600)));
+};
+
+window.updateVinylDurationBadge = function() {
+    const badge = document.getElementById('vinyl-duration-badge');
+    if (!badge) return;
+    const rotations = window.getVinylTotalRotations();
+    const rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
+    const totalSec = Math.round((rotations / rpm) * 60);
+    const mm = Math.floor(totalSec / 60);
+    const ss = String(totalSec % 60).padStart(2, '0');
+    badge.innerText = `${rotations} RILLEN · ${mm}:${ss}`;
+};
+
 window.syncRpmToggleLabel = function(rpmVal) {
     const btn = document.getElementById('btn-rpm-toggle');
     if (!btn) return;
@@ -1277,6 +1299,9 @@ window.toggleVinylRpmPreset = function() {
     if (rangeSpeed) rangeSpeed.value = String(nextRpm);
     if (tt) tt.innerText = String(nextRpm);
     window.syncRpmToggleLabel(nextRpm);
+    if (typeof window.updateVinylDurationBadge === 'function') {
+        window.updateVinylDurationBadge();
+    }
     if (typeof window.updateVinylSpeed === 'function') {
         window.updateVinylSpeed(nextRpm);
     }
@@ -1362,6 +1387,8 @@ window.generateVinyl = async function() {
 
     btnGen.innerHTML = originalText;
     window.isVinylGenerating = false;
+    window.vinylTotalRotations = window.getVinylTotalRotations();
+    window.updateVinylDurationBadge();
     window.vinylJodelSequence = null; // Reset Jodel sequence on new generation
     if (typeof window.invalidateVinylJodelSequence === 'function') window.invalidateVinylJodelSequence();
     window.drawVinylCanvas();
@@ -1544,7 +1571,9 @@ window.jodelComposeVinyl = async function() {
     }, 300);
 
     try {
-        const totalRotations = (typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20;
+        const totalRotations = (typeof window.getVinylTotalRotations === 'function')
+            ? window.getVinylTotalRotations()
+            : ((typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20);
         const baseDurationAt33 = (totalRotations / 33) * 60;
         const voiceVal = parseFloat(document.getElementById('range_vinyl_voice')?.value ?? 0.25);
         const jumpVal = parseFloat(document.getElementById('range_vinyl_yodel_jump')?.value ?? 0.70);
@@ -1558,13 +1587,21 @@ window.jodelComposeVinyl = async function() {
             jumpIntensity: jumpVal
         };
 
-        window.vinylJodelSequence = await window.ChimeraJodelBridge.planFromContour(window.vinylArray, synthSettings, {
-            isVinyl: true,
-            targetDurationSec: baseDurationAt33,
-            voiceCharacter: voiceVal,
-            jumpIntensity: jumpVal,
-            title: 'Vinyl'
-        });
+        if (typeof window.ChimeraJodelBridge.planVinylChords === 'function') {
+            window.vinylJodelSequence = await window.ChimeraJodelBridge.planVinylChords(window.vinylSegments, window.vinylArray, synthSettings, {
+                targetDurationSec: baseDurationAt33,
+                voiceCharacter: voiceVal,
+                jumpIntensity: jumpVal
+            });
+        } else {
+            window.vinylJodelSequence = await window.ChimeraJodelBridge.planFromContour(window.vinylArray, synthSettings, {
+                isVinyl: true,
+                targetDurationSec: baseDurationAt33,
+                voiceCharacter: voiceVal,
+                jumpIntensity: jumpVal,
+                title: 'Vinyl'
+            });
+        }
     } catch (e) {
         console.error("Fehler bei Chimera Vinyl Jodel Generierung:", e);
         alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
@@ -1580,6 +1617,9 @@ window.jodelComposeVinyl = async function() {
         }
         btnJodel.disabled = false;
         window.isJodelComposing = false;
+        if (typeof window.updateVinylDurationBadge === 'function') {
+            window.updateVinylDurationBadge();
+        }
     }
 };
 
@@ -1683,14 +1723,17 @@ window.startVinylDotAnimation = function() {
 
     let totalPoints = window.vinylArray && window.vinylArray.length > 0 ? window.vinylArray.length : 1000;
 
-    // Duration in ms based on 20 rotations and current RPM (or Jodel generated sequence time).
+    // Duration in ms based on dynamic vinyl rotations and current RPM (or Jodel generated sequence time).
     let getDuration = () => {
-        let rpm = parseFloat(document.getElementById('range_vinyl_speed')?.value || 33);
+        let rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
         if (window.isPlayingJodelVinyl && window.vinylJodelSequence) {
             let speedMultiplier = rpm / 33.0;
             return (window.vinylJodelSequence.totalTime / speedMultiplier) * 1000;
         }
-        return (window.vinylTotalRotations / rpm) * 60 * 1000;
+        const totalRot = typeof window.getVinylTotalRotations === 'function'
+            ? window.getVinylTotalRotations()
+            : (window.vinylTotalRotations || 20);
+        return (totalRot / rpm) * 60 * 1000;
     };
 
     // We already have max/min and rotations from drawVinylCanvas logic
@@ -1928,7 +1971,9 @@ window.playJodelVinyl = async function() {
     }
 
     let rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
-    let totalRotations = (typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20;
+    let totalRotations = (typeof window.getVinylTotalRotations === 'function')
+        ? window.getVinylTotalRotations()
+        : ((typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20);
     let seqTotalTime = window.vinylJodelSequence.totalTime || ((totalRotations / 33) * 60);
     let voiceVal = parseFloat(document.getElementById('range_vinyl_voice')?.value ?? 0.25);
 

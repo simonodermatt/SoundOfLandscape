@@ -612,6 +612,7 @@
                         <span class="font-label-micro text-primary-container font-bold uppercase">[ ENG // VINYL GROOVE SCANNER ]</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
+                        <span id="vinyl-duration-badge" class="px-2 py-1 bg-cavity-black border border-border-hardware text-secondary font-label-micro font-bold uppercase">20 RILLEN · 0:36</span>
                         <button type="button" id="btn-rpm-toggle" class="px-2.5 py-1 bg-surface-rack border border-border-hardware text-text-chalk hover:border-primary-container font-label-micro font-bold uppercase cursor-pointer">[ 33⅓ RPM ]</button>
                         <button type="button" id="btn-rec-dub" class="px-2.5 py-1 bg-surface-rack border border-border-hardware text-text-chalk hover:border-hazard-red font-label-micro font-bold uppercase cursor-pointer inline-flex items-center gap-1.5">
                             <span class="w-2 h-2 rounded-full bg-hazard-red"></span>
@@ -632,7 +633,7 @@
                                 <div class="te-tooltip" id="tt_vinyl_speed"><span class="tt-label">Speed: </span><span id="tt_val_vinyl_speed">33</span><span class="tt-unit"> RPM</span></div>
                                 <div class="fader-icon-container">◷</div>
                                 <div class="fader-container" id="vinyl-fader-container">
-                                    <input type="range" id="range_vinyl_speed" aria-label="Vinyl Geschwindigkeit (RPM)" class="te-fader" min="1" max="78" step="1" value="33" oninput="document.getElementById('tt_val_vinyl_speed').innerText = this.value; if(window.syncRpmToggleLabel) window.syncRpmToggleLabel(this.value); if(window.updateVinylSpeed) window.updateVinylSpeed(this.value);" />
+                                    <input type="range" id="range_vinyl_speed" aria-label="Vinyl Geschwindigkeit (RPM)" class="te-fader" min="1" max="78" step="1" value="33" oninput="document.getElementById('tt_val_vinyl_speed').innerText = this.value; if(window.syncRpmToggleLabel) window.syncRpmToggleLabel(this.value); if(window.updateVinylDurationBadge) window.updateVinylDurationBadge(); if(window.updateVinylSpeed) window.updateVinylSpeed(this.value);" />
                                 </div>
                             </div>
 
@@ -989,23 +990,23 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <!-- Audio Engines & Chimera Vocal Synth + Anatomy -->
-<script src="warmSynthEngine.js?v=4"></script>
+<script src="warmSynthEngine.js?v=5"></script>
 <script src="experimental/chimera-jodel/dist/chimera-anatomy.js?v=4"></script>
-<script src="experimental/chimera-jodel/chimera-jodel-bridge.js?v=19"></script>
+<script src="experimental/chimera-jodel/chimera-jodel-bridge.js?v=20"></script>
 
 <!-- Core App Modules -->
 <script src="config.js?v=7"></script>
 <script src="lang.js?v=13"></script>
 <script src="exporter.js?v=4"></script>
-<script src="api.js?v=15"></script>
-<script src="audio.js?v=14"></script>
+<script src="api.js?v=16"></script>
+<script src="audio.js?v=15"></script>
 <script src="relief.js?v=2"></script>
 <script src="midi.js?v=2"></script>
-<script src="prismChordEngine.js?v=2"></script>
-<script src="prismSynthEngine.js?v=1"></script>
-<script src="prismVisualiser.js?v=2"></script>
-<script src="prismAppBridge.js?v=2"></script>
-<script src="ui.js?v=25"></script>
+<script src="prismChordEngine.js?v=3"></script>
+<script src="prismSynthEngine.js?v=2"></script>
+<script src="prismVisualiser.js?v=3"></script>
+<script src="prismAppBridge.js?v=3"></script>
+<script src="ui.js?v=26"></script>
 <script src="pwa.js?v=3"></script>
 
 <!-- Non-conflicting Shell Fallbacks (overridden if Stage 2 JS defines them) -->

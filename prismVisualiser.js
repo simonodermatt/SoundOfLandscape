@@ -219,7 +219,10 @@
             const pb = state.getPlaybackState();
             const chordCount = Math.max(1, state.voices.length);
             const secPerChord = pb.secondsPerChord || (10.67 / chordCount);
-            const totalDur = secPerChord * chordCount;
+            const tl = (pb && pb.timeline && Array.isArray(pb.timeline.chordStarts) && pb.timeline.chordStarts.length === chordCount && pb.timeline.totalDuration > 0)
+                ? pb.timeline
+                : null;
+            const totalDur = tl ? tl.totalDuration : (secPerChord * chordCount);
             const z = Number.isFinite(pb.currentTime) ? pb.currentTime : 0;
             const playing = !!pb.playing;
 
@@ -258,22 +261,56 @@
 
             // 3. Vertikale Akkord-Taktstriche & Akkordnamen
             ctx.globalAlpha = 0.35;
-            const startBar = Math.floor((z - playheadX / pxPerSec) / secPerChord);
-            const endBar = Math.ceil((z + (w - playheadX) / pxPerSec) / secPerChord);
-            const maxLabelChars = Math.max(8, Math.floor((secPerChord * pxPerSec - 14) / 6.5));
-            for (let b = startBar; b <= endBar; b++) {
-                const barX = playheadX + (b * secPerChord - z) * pxPerSec;
-                ctx.beginPath();
-                ctx.moveTo(barX, 118);
-                ctx.lineTo(barX, h - 24);
-                ctx.stroke();
-                const chordIdx = ((b % chordCount) + chordCount) % chordCount;
+            const tMin = z - playheadX / pxPerSec;
+            const tMax = z + (w - playheadX) / pxPerSec;
+            const drawBarLabel = (barX, chordIdx, maxChars) => {
                 const anchor = state.anchors && state.anchors[chordIdx];
                 let label = (anchor && anchor.label) ? String(anchor.label) : (state.chords[chordIdx] || '');
-                if (label.length > maxLabelChars) {
-                    label = label.slice(0, maxLabelChars - 1) + '…';
+                if (label.length > maxChars) {
+                    label = label.slice(0, Math.max(2, maxChars - 1)) + '…';
                 }
                 ctx.fillText(label, barX + 7, 110);
+            };
+
+            if (tl) {
+                const minCycle = Math.floor(tMin / totalDur);
+                const maxCycle = Math.ceil(tMax / totalDur);
+                let lastLabelX = -Infinity;
+                for (let cycle = minCycle; cycle <= maxCycle; cycle++) {
+                    for (let i = 0; i < chordCount; i++) {
+                        const barTime = cycle * totalDur + tl.chordStarts[i];
+                        if (barTime < tMin - 0.5 || barTime > tMax + 0.5) continue;
+                        const barX = playheadX + (barTime - z) * pxPerSec;
+                        ctx.beginPath();
+                        ctx.moveTo(barX, 118);
+                        ctx.lineTo(barX, h - 24);
+                        ctx.stroke();
+
+                        if (chordCount <= 16 || (barX - lastLabelX >= 52)) {
+                            const durPx = (tl.chordDurations[i] || secPerChord) * pxPerSec;
+                            const maxChars = chordCount > 16 ? 16 : Math.max(8, Math.floor((durPx - 14) / 6.5));
+                            drawBarLabel(barX, i, maxChars);
+                            lastLabelX = barX;
+                        }
+                    }
+                }
+            } else {
+                const startBar = Math.floor(tMin / secPerChord);
+                const endBar = Math.ceil(tMax / secPerChord);
+                const maxLabelChars = Math.max(8, Math.floor((secPerChord * pxPerSec - 14) / 6.5));
+                let lastLabelX = -Infinity;
+                for (let b = startBar; b <= endBar; b++) {
+                    const barX = playheadX + (b * secPerChord - z) * pxPerSec;
+                    ctx.beginPath();
+                    ctx.moveTo(barX, 118);
+                    ctx.lineTo(barX, h - 24);
+                    ctx.stroke();
+                    const chordIdx = ((b % chordCount) + chordCount) % chordCount;
+                    if (chordCount <= 16 || (barX - lastLabelX >= 52)) {
+                        drawBarLabel(barX, chordIdx, maxLabelChars);
+                        lastLabelX = barX;
+                    }
+                }
             }
 
             // Dezente Playhead-Linie
@@ -295,7 +332,7 @@
                 for (let x = -3; x <= w + 3; x += 3) {
                     const tAtX = z + (x - playheadX) / pxPerSec;
                     const midiAtX = sampleFn
-                        ? sampleFn(state.voices, v, tAtX, secPerChord)
+                        ? sampleFn(state.voices, v, tAtX, secPerChord, tl)
                         : 60;
                     const y = noteToY(midiAtX);
                     if (x === -3) ctx.moveTo(x, y);
@@ -308,7 +345,7 @@
                 ctx.stroke();
 
                 // Playhead-Orb
-                const currentMidi = sampleFn ? sampleFn(state.voices, v, z, secPerChord) : 60;
+                const currentMidi = sampleFn ? sampleFn(state.voices, v, z, secPerChord, tl) : 60;
                 const orbY = noteToY(currentMidi);
                 ctx.fillStyle = color;
                 ctx.shadowBlur = 16;
