@@ -244,7 +244,7 @@
                 ? root.unlockAudioSynchronously()
                 : (typeof root.getAudioCtx === 'function' ? root.getAudioCtx() : null);
             if (!actx) {
-                alert('Web Audio API wird von diesem Browser nicht unterstützt.');
+                alert((root.solT ? root.solT('err_webaudio_unsupported', 'Web Audio API wird von diesem Browser nicht unterstützt.') : 'Web Audio API wird von diesem Browser nicht unterstützt.'));
                 return;
             }
             if (actx.state === 'suspended') {
@@ -255,7 +255,7 @@
                 ? root.getMasterTapNode()
                 : root.masterGain;
             if (!tapNode) {
-                alert('Master-Bus konnte nicht initialisiert werden.');
+                alert((root.solT ? root.solT('err_master_bus', 'Master-Bus konnte nicht initialisiert werden.') : 'Master-Bus konnte nicht initialisiert werden.'));
                 return;
             }
 
@@ -313,7 +313,7 @@
                 const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
                 downloadBlob(wavBlob, `sound-of-landscape-dub-${ts}.wav`);
             } else {
-                alert('Keine Audiodaten aufgenommen.');
+                alert((root.solT ? root.solT('err_no_audio_rec', 'Keine Audiodaten aufgenommen.') : 'Keine Audiodaten aufgenommen.'));
             }
         }
     };
@@ -393,14 +393,14 @@
         if (root.ChimeraJodelBridge && typeof root.ChimeraJodelBridge.getStatus === 'function') {
             const st = root.ChimeraJodelBridge.getStatus();
             if (st && st.playing && (st.engineMode === 'chimera-wasm' || st.engineMode === 'chimera-samples')) {
-                alert('Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.');
+                alert((root.solT ? root.solT('err_chimera_live_dub', 'Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.') : 'Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.'));
                 return;
             }
         }
 
         const daten = await ensurePanoDaten(panoId);
         if (!daten || !Array.isArray(daten.kurve_y) || daten.kurve_y.length === 0) {
-            alert('Keine Horizontdaten für WAV-Export gefunden.');
+            alert((root.solT ? root.solT('err_no_horizon_wav', 'Keine Horizontdaten für WAV-Export gefunden.') : 'Keine Horizontdaten für WAV-Export gefunden.'));
             return;
         }
 
@@ -409,7 +409,7 @@
         const tiefeTaeler = root.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal');
         let allePunkte = topGipfel.concat(tiefeTaeler);
         if (allePunkte.length === 0) {
-            alert('Mit diesen Einstellungen wurden keine Gipfel/Täler für den Export gefunden.');
+            alert((root.solT ? root.solT('err_no_peaks_wav', 'Mit diesen Einstellungen wurden keine Gipfel/Täler für den Export gefunden.') : 'Mit diesen Einstellungen wurden keine Gipfel/Täler für den Export gefunden.'));
             return;
         }
         if (s.mode === 'lr') allePunkte.sort((a, b) => a.x - b.x);
@@ -417,7 +417,7 @@
 
         const OfflineCtx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
         if (!OfflineCtx) {
-            alert('OfflineAudioContext wird von diesem Browser nicht unterstützt.');
+            alert((root.solT ? root.solT('err_offline_audio_unsupported', 'OfflineAudioContext wird von diesem Browser nicht unterstützt.') : 'OfflineAudioContext wird von diesem Browser nicht unterstützt.'));
             return;
         }
 
@@ -585,17 +585,17 @@
      */
     root.exportVinylWav = async function() {
         if (!root.vinylArray || root.vinylArray.length === 0) {
-            alert('Bitte generiere zuerst das Vinyl-Array!');
+            alert((root.solT ? root.solT('alert_gen_vinyl_array_first', 'Bitte generiere zuerst das Vinyl-Array!') : 'Bitte generiere zuerst das Vinyl-Array!'));
             return;
         }
         if (root.isPlayingJodelVinyl || (root.ChimeraJodelBridge && typeof root.ChimeraJodelBridge.getStatus === 'function' && root.ChimeraJodelBridge.getStatus().playing)) {
-            alert('Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.');
+            alert((root.solT ? root.solT('err_chimera_live_dub', 'Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.') : 'Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.'));
             return;
         }
 
         const OfflineCtx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
         if (!OfflineCtx) {
-            alert('OfflineAudioContext wird von diesem Browser nicht unterstützt.');
+            alert((root.solT ? root.solT('err_offline_audio_unsupported', 'OfflineAudioContext wird von diesem Browser nicht unterstützt.') : 'OfflineAudioContext wird von diesem Browser nicht unterstützt.'));
             return;
         }
 
@@ -866,7 +866,7 @@
 
         const daten = await ensurePanoDaten(panoId);
         if (!daten || !Array.isArray(daten.kurve_y) || daten.kurve_y.length === 0) {
-            alert('Keine Horizontdaten für MIDI-Export gefunden.');
+            alert((root.solT ? root.solT('err_no_horizon_midi', 'Keine Horizontdaten für MIDI-Export gefunden.') : 'Keine Horizontdaten für MIDI-Export gefunden.'));
             return;
         }
 
@@ -875,7 +875,7 @@
         const tiefeTaeler = root.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal');
         let allePunkte = topGipfel.concat(tiefeTaeler);
         if (allePunkte.length === 0) {
-            alert('Mit diesen Einstellungen wurden keine Punkte für MIDI gefunden.');
+            alert((root.solT ? root.solT('err_no_points_midi', 'Mit diesen Einstellungen wurden keine Punkte für MIDI gefunden.') : 'Mit diesen Einstellungen wurden keine Punkte für MIDI gefunden.'));
             return;
         }
         if (s.mode === 'lr') allePunkte.sort((a, b) => a.x - b.x);
@@ -927,7 +927,7 @@
         }
 
         if (!root.vinylArray || root.vinylArray.length === 0) {
-            alert('Bitte generiere zuerst das Vinyl-Array!');
+            alert((root.solT ? root.solT('alert_gen_vinyl_array_first', 'Bitte generiere zuerst das Vinyl-Array!') : 'Bitte generiere zuerst das Vinyl-Array!'));
             return;
         }
 
@@ -1003,7 +1003,7 @@
     root.exportActiveSelectionWav = async function() {
         const target = resolveActiveExportTarget();
         if (!target) {
-            alert('Kein aktives Panorama oder Vinyl für WAV-Export ausgewählt.');
+            alert((root.solT ? root.solT('err_no_active_wav', 'Kein aktives Panorama oder Vinyl für WAV-Export ausgewählt.') : 'Kein aktives Panorama oder Vinyl für WAV-Export ausgewählt.'));
             return;
         }
         if (target.type === 'vinyl') return root.exportVinylWav();
@@ -1013,7 +1013,7 @@
     root.exportActiveSelectionMidi = async function() {
         const target = resolveActiveExportTarget();
         if (!target) {
-            alert('Kein aktives Panorama oder Vinyl für MIDI-Export ausgewählt.');
+            alert((root.solT ? root.solT('err_no_active_midi', 'Kein aktives Panorama oder Vinyl für MIDI-Export ausgewählt.') : 'Kein aktives Panorama oder Vinyl für MIDI-Export ausgewählt.'));
             return;
         }
         if (target.type === 'vinyl') return root.exportVinylMidi();

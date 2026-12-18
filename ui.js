@@ -126,8 +126,18 @@ window.closeContactModal = function() {
     if (m) m.style.display = 'none';
 };
 
+function uiT(key, fallback, vars) {
+    return (typeof window.solT === 'function') ? window.solT(key, fallback, vars) : (fallback || key);
+}
+
 window.changeLanguage = function(lang) {
     window.currentLang = lang;
+    try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem('sol_lang', lang);
+    } catch (_) {}
+    if (typeof window.applyDeclarativeTranslations === 'function') {
+        window.applyDeclarativeTranslations(lang);
+    }
     if (typeof text === "undefined" || !text[lang]) return;
 
     const lblSprache = document.getElementById('lbl-sprache');
@@ -156,11 +166,24 @@ window.changeLanguage = function(lang) {
 
     const reliefBannerText = document.getElementById('relief-guidance-text');
     if (reliefBannerText) {
-        reliefBannerText.innerText = text[lang].relief_guidance || "Klicke auf der Karte auf deinen Startpunkt und wähle danach das Ziel.";
+        if (window.reliefState === 1 && text[lang].guidance_start) {
+            reliefBannerText.innerText = text[lang].guidance_start;
+        } else if (window.reliefState === 2 && text[lang].guidance_end) {
+            reliefBannerText.innerText = text[lang].guidance_end;
+        } else {
+            reliefBannerText.innerText = text[lang].relief_guidance || "Klicke auf der Karte auf deinen Startpunkt und wähle danach das Ziel.";
+        }
     } else {
         const reliefBanner = document.getElementById('relief-guidance-banner');
         if (reliefBanner) reliefBanner.innerText = text[lang].relief_guidance || "Klicke auf der Karte auf deinen Startpunkt und wähle danach das Ziel.";
     }
+
+    const btnReliefQuery = document.getElementById('btn-relief-query');
+    if (btnReliefQuery) btnReliefQuery.innerText = text[lang].btn_relief_query || "Relief abfragen";
+    const btnReliefReselect = document.getElementById('btn-relief-reselect');
+    if (btnReliefReselect) btnReliefReselect.innerText = text[lang].btn_relief_reselect || "Neu selektieren";
+    const btnReliefCancel = document.getElementById('btn-relief-cancel');
+    if (btnReliefCancel) btnReliefCancel.innerText = text[lang].btn_relief_cancel || "Abbrechen";
 
     const btnGen = document.getElementById('btn-vinyl-generate');
     if (btnGen) btnGen.title = text[lang].vinyl_generate || "Generate";
@@ -208,6 +231,30 @@ window.changeLanguage = function(lang) {
         }
     }
 
+    if (typeof window.updateUserNameDisplay === 'function') {
+        window.updateUserNameDisplay();
+    }
+
+    if (Array.isArray(window.panoramenDaten)) {
+        const cStr = String(window.panoramenDaten.filter(p => p && p.id).length).padStart(2, '0');
+        const td = document.getElementById('telemetry-dataset');
+        if (td) td.innerText = uiT('lbl_standorte_count', `${cStr} STANDORTE`, { n: cStr });
+        const gdc = document.getElementById('gps-dataset-count');
+        if (gdc) gdc.innerText = uiT('lbl_standorte_count', `${cStr} STANDORTE`, { n: cStr });
+    }
+    if (typeof window._cachedGlobalPresetsTotal === 'number') {
+        const gpc = document.getElementById('gps-presets-count');
+        const pStr = String(window._cachedGlobalPresetsTotal).padStart(2, '0');
+        if (gpc) gpc.innerText = uiT('lbl_presets_count', `${pStr} PRESETS`, { n: pStr });
+    }
+
+    const btnMidiInit = document.getElementById('btn-init-midi');
+    if (btnMidiInit) {
+        btnMidiInit.innerText = window.midiAccess
+            ? uiT('btn_midi_active', '[ MIDI ACTIVE ]')
+            : uiT('btn_connect_midi', '[ CONNECT MIDI ]');
+    }
+
     const synthHost = document.getElementById('pano-synth-host');
     if (synthHost && window.currentOpenPano) {
         const openId = window.currentOpenPano.id;
@@ -225,6 +272,14 @@ window.changeLanguage = function(lang) {
 
     if (typeof window.renderHomeCarousel === 'function') window.renderHomeCarousel();
     if (typeof window.renderProfilesRack === 'function') window.renderProfilesRack();
+    if (window.currentAppTab === 'rec' && typeof window.loadVinylPresets === 'function') {
+        window.loadVinylPresets();
+    }
+    if (window.SolPwa) {
+        if (typeof window.SolPwa.updateNetworkTelemetry === 'function') window.SolPwa.updateNetworkTelemetry();
+        if (typeof window.SolPwa.updateModalInstallState === 'function') window.SolPwa.updateModalInstallState();
+        if (typeof window.SolPwa.updateInstallButtonUI === 'function') window.SolPwa.updateInstallButtonUI();
+    }
 };
 
 window.openLightbox = function(url) {
@@ -999,7 +1054,7 @@ window.getPopupHTML = function(pano) {
     const jodelActiveStyle = hasJodelSeq ? 'style="background:#FF6600; color:#1a1a1a;"' : '';
     const safeTitle = escapeUiHtml(pano.titel || pano.title || `Panorama ${pano.id}`);
     const safeDate = escapeUiHtml(pano.datum || pano.date_added || '--');
-    const safeCam = escapeUiHtml(pano.kamera || (isRelief ? 'Relief' : 'Optisch'));
+    const safeCam = escapeUiHtml(pano.kamera || (isRelief ? uiT('lbl_relief', 'Relief') : uiT('lbl_optisch', 'Optisch')));
     const containerMediaHTML = (!isRelief && pano.bildUrl)
         ? `<img id="popup-img-${pano.id}" src="${escapeUiHtml(pano.bildUrl)}" class="popup-img" />`
         : `<div id="relief-display" style="width:100%; height:220px; background:#09090b;"></div>`;
@@ -1007,17 +1062,32 @@ window.getPopupHTML = function(pano) {
         ? `onclick="window.openMapOverlay('${pano.id}', '${escapeUiHtml(pano.bildUrl)}')" title="${escapeUiHtml(t.vergroessern || 'Vergrößern (Vollbild)')}"`
         : '';
 
+    const wavLabel = escapeUiHtml(uiT('btn_export_wav', 'WAV exportieren'));
+    const midLabel = escapeUiHtml(uiT('btn_export_mid', 'MIDI exportieren'));
+    const closeLabel = escapeUiHtml(uiT('btn_close_detail', 'Schliessen'));
+
     return `
         <div class="popup-content">
-            <div class="flex flex-wrap items-center justify-between gap-2 bg-cavity-black border border-border-hardware px-3 py-2 mb-3">
-                <div class="flex items-center gap-2 min-w-0">
+            <div class="flex items-center justify-between gap-2 bg-cavity-black border border-border-hardware px-2.5 sm:px-3 py-2 mb-3">
+                <div class="flex items-center gap-2 min-w-0 flex-1">
                     <span class="w-2 h-2 bg-primary-container shrink-0"></span>
-                    <h3 class="truncate">${safeTitle}</h3>
+                    <h3 class="truncate text-sm sm:text-base">${safeTitle}</h3>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="window.exportPanoWav('${pano.id}')" class="px-2.5 py-1 bg-surface-rack border border-border-hardware text-secondary hover:bg-secondary hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">EXPORT WAV</button>
-                    <button type="button" onclick="window.exportPanoMidi('${pano.id}')" class="px-2.5 py-1 bg-surface-rack border border-border-hardware text-tertiary hover:bg-tertiary hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">EXPORT MID</button>
-                    <button type="button" id="btn-synth-esc-${pano.id}" onclick="window.closePanoModal()" class="px-2.5 py-1 bg-hazard-red text-cavity-black border border-cavity-black font-label-micro font-bold uppercase cursor-pointer shadow-[1px_1px_0_#000]">[ ESC // RACK ]</button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="window.exportPanoWav('${pano.id}')" title="${wavLabel}" aria-label="${wavLabel}" class="w-8 h-8 inline-flex items-center justify-center bg-surface-rack border border-border-hardware text-secondary hover:bg-secondary hover:text-cavity-black font-label-micro font-bold cursor-pointer shrink-0">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 12v-1M7 14V9M11 16V7M15 13V10"/>
+                            <path d="M19 9v9M16 15l3 3 3-3"/>
+                        </svg>
+                    </button>
+                    <button type="button" onclick="window.exportPanoMidi('${pano.id}')" title="${midLabel}" aria-label="${midLabel}" class="w-8 h-8 inline-flex items-center justify-center bg-surface-rack border border-border-hardware text-tertiary hover:bg-tertiary hover:text-cavity-black font-label-micro font-bold cursor-pointer shrink-0">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="8" cy="17" r="2.5"/>
+                            <path d="M10.5 17V6l6 2v4"/>
+                            <path d="M19 10v9M16 16l3 3 3-3"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="btn-synth-esc-${pano.id}" onclick="window.closePanoModal()" title="${closeLabel}" aria-label="${closeLabel}" class="w-8 h-8 inline-flex items-center justify-center bg-hazard-red text-cavity-black border border-cavity-black font-label-micro font-bold cursor-pointer shadow-[1px_1px_0_#000] shrink-0">✕</button>
                 </div>
             </div>
             <div class="text-[11px] text-text-dim mb-2.5 font-body-mono uppercase">📅 ${safeDate} &nbsp;|&nbsp; 📷 ${safeCam}</div>
@@ -1117,11 +1187,11 @@ window.getPopupHTML = function(pano) {
                     <span>${t.jodel_jump_label || 'Jodelsprung'}: <strong id="lbl-jump-${pano.id}" style="color:#00BFFF;">${Math.round(((s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70)) * 100)}%</strong></span>
                     <input type="range" id="range_jump_${pano.id}" min="0" max="1" step="0.05" value="${s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].jumpIntensity = parseFloat(this.value); document.getElementById('lbl-jump-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
                 </label>
-                <button type="button" id="btn-hq-wasm-${pano.id}" onclick="window.renderPanoHqCache('${pano.id}')" title="Optional: Volle Chimera-WASM-Qualität einmalig im Hintergrund rendern &amp; cachen" style="padding:5px 8px; background:#1a1c20; border:1px solid #444; color:#e5e0d8; font-size:9px; font-weight:bold; cursor:pointer; white-space:nowrap;">HQ WASM</button>
+                <button type="button" id="btn-hq-wasm-${pano.id}" onclick="window.renderPanoHqCache('${pano.id}')" title="${escapeUiHtml(uiT('btn_hq_tooltip', 'Optional: Volle Chimera-WASM-Qualität einmalig im Hintergrund rendern & cachen'))}" style="padding:5px 8px; background:#1a1c20; border:1px solid #444; color:#e5e0d8; font-size:9px; font-weight:bold; cursor:pointer; white-space:nowrap;">${escapeUiHtml(uiT('btn_hq_wasm', 'HQ WASM'))}</button>
             </div>
 
             <div class="presets-section">
-                <div class="preset-header" style="font-weight:bold; margin-bottom:5px; font-size:14px;">Community Presets</div>
+                <div class="preset-header" style="font-weight:bold; margin-bottom:5px; font-size:14px;">${escapeUiHtml(uiT('lbl_community_presets', 'Community Presets'))}</div>
                 <div id="preset-container-${pano.id}" class="preset-list-container">
                     <div id="preset-list-${pano.id}"></div>
                 </div>
@@ -1968,7 +2038,7 @@ window.resetHeroAuditionUi = function() {
     window._heroAuditioningId = null;
     const btnAudition = document.getElementById('btn-hero-audition');
     if (btnAudition) {
-        btnAudition.innerHTML = '<span class="material-symbols-outlined text-[16px]">play_arrow</span><span>AUDITION</span>';
+        btnAudition.innerHTML = `<span class="material-symbols-outlined text-[16px]">play_arrow</span><span>${escapeUiHtml(uiT('btn_audition', 'AUDITION'))}</span>`;
     }
 };
 window.onAudioPlaybackComplete = window.resetHeroAuditionUi;
@@ -2207,7 +2277,7 @@ window.renderHomeCarousel = function() {
             const cls = isActive
                 ? 'bg-primary-container text-cavity-black'
                 : 'bg-cavity-black text-text-chalk border border-border-hardware hover:border-primary-container';
-            const label = tag === 'all' ? 'ALLE' : escapeUiHtml(tag);
+            const label = tag === 'all' ? uiT('lbl_all', 'ALLE') : escapeUiHtml(tag);
             return `<button type="button" data-filter-tag="${escapeUiHtml(tag)}" class="px-2.5 py-1 ${cls} font-label-micro font-bold uppercase shadow-[1px_1px_0_#000] cursor-pointer shrink-0">${label}</button>`;
         }).join('');
 
@@ -2229,7 +2299,7 @@ window.renderHomeCarousel = function() {
     });
 
     if (filtered.length === 0) {
-        stripEl.innerHTML = `<div class="w-full bg-cavity-black border border-border-hardware p-4 flex items-center justify-center text-label-micro text-text-dim uppercase">KEINE PANORAMEN FÜR AKTIVEN FILTER</div>`;
+        stripEl.innerHTML = `<div class="w-full bg-cavity-black border border-border-hardware p-4 flex items-center justify-center text-label-micro text-text-dim uppercase">${escapeUiHtml(uiT('lbl_none_panoramas', 'KEINE PANORAMEN FÜR AKTIVEN FILTER'))}</div>`;
         return;
     }
 
@@ -2241,7 +2311,7 @@ window.renderHomeCarousel = function() {
         const safeMeta = escapeUiHtml(`${pano.datum || '--'} // ${pano.kamera || (pano.scale || 'OPTICAL').toUpperCase()}`);
         const thumbHtml = pano.bildUrl
             ? `<img src="${escapeUiHtml(pano.bildUrl)}" alt="${safeTitle}" loading="lazy" class="w-full h-24 object-cover border-b border-border-hardware opacity-90 group-hover:opacity-100" onerror="this.style.display='none'" />`
-            : `<div class="w-full h-24 bg-surface-rack border-b border-border-hardware flex items-center justify-center text-[10px] text-text-dim uppercase">NO IMAGE</div>`;
+            : `<div class="w-full h-24 bg-surface-rack border-b border-border-hardware flex items-center justify-center text-[10px] text-text-dim uppercase">${escapeUiHtml(uiT('lbl_no_image', 'NO IMAGE'))}</div>`;
 
         return `
         <article data-pano-id="${escapeUiHtml(String(pano.id))}" tabindex="0" role="button" aria-label="${safeTitle}" class="min-w-[235px] max-w-[250px] shrink-0 bg-cavity-black border border-border-hardware hover:border-primary-container focus:border-primary-container focus:outline-none flex flex-col cursor-pointer group shadow-[2px_2px_0_#0e0e0e]">
@@ -2303,7 +2373,7 @@ window.updateProfilesHero = function(pano) {
 
     titleEl.innerText = pano.titel || `Panorama ${pano.id}`;
     if (metaEl) {
-        metaEl.innerText = `${pano.datum || '--'} // ${pano.kamera || (pano.is_relief ? 'RELIEF' : 'OPTICAL')} // ${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
+        metaEl.innerText = `${pano.datum || '--'} // ${pano.kamera || (pano.is_relief ? uiT('lbl_relief', 'RELIEF') : uiT('lbl_optisch', 'OPTISCH')).toUpperCase()} // ${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
     }
     if (svgEl) {
         const d = window.buildHorizonSvgPath(kurve, 320, 80);
@@ -2318,19 +2388,19 @@ window.updateProfilesHero = function(pano) {
         const engineStr = `${String(s.wave || 'darkpad').toUpperCase()} / ${String(s.scale || 'lydian').toUpperCase()}`;
         metricsEl.innerHTML = `
             <div class="bg-surface-hardware p-1.5 flex flex-col">
-                <span class="font-label-micro text-surface-container-highest uppercase">HORIZONT</span>
+                <span class="font-label-micro text-surface-container-highest uppercase">${escapeUiHtml(uiT('lbl_analyzed', 'HORIZONT'))}</span>
                 <span class="font-bold text-xs uppercase">${pointsStr}</span>
             </div>
             <div class="bg-surface-hardware p-1.5 flex flex-col">
-                <span class="font-label-micro text-surface-container-highest uppercase">PEAKS / TÄLER</span>
+                <span class="font-label-micro text-surface-container-highest uppercase">${escapeUiHtml(uiT('lbl_peaks_valleys', 'PEAKS / TÄLER'))}</span>
                 <span class="font-bold text-xs uppercase">${pvStr}</span>
             </div>
             <div class="bg-surface-hardware p-1.5 flex flex-col">
-                <span class="font-label-micro text-surface-container-highest uppercase">KOORDINATEN</span>
+                <span class="font-label-micro text-surface-container-highest uppercase">${escapeUiHtml(uiT('lbl_coords', 'KOORDINATEN'))}</span>
                 <span class="font-bold text-xs uppercase">${coordStr}</span>
             </div>
             <div class="bg-surface-hardware p-1.5 flex flex-col">
-                <span class="font-label-micro text-surface-container-highest uppercase">SYNTH // SCALE</span>
+                <span class="font-label-micro text-surface-container-highest uppercase">${escapeUiHtml(uiT('lbl_synth_scale', 'SYNTH // SCALE'))}</span>
                 <span class="font-bold text-xs uppercase text-on-primary-fixed-variant truncate">${escapeUiHtml(engineStr)}</span>
             </div>`;
     }
@@ -2338,8 +2408,8 @@ window.updateProfilesHero = function(pano) {
     if (btnAudition) {
         const isAuditioningThis = String(window._heroAuditioningId) === String(pano.id);
         btnAudition.innerHTML = isAuditioningThis
-            ? '<span class="material-symbols-outlined text-[16px]">stop</span><span>STOP</span>'
-            : '<span class="material-symbols-outlined text-[16px]">play_arrow</span><span>AUDITION</span>';
+            ? `<span class="material-symbols-outlined text-[16px]">stop</span><span>${escapeUiHtml(uiT('btn_stop_audio', 'STOPP'))}</span>`
+            : `<span class="material-symbols-outlined text-[16px]">play_arrow</span><span>${escapeUiHtml(uiT('btn_audition', 'AUDITION'))}</span>`;
         btnAudition.onclick = () => {
             if (String(window._heroAuditioningId) === String(pano.id)) {
                 window._heroAuditioningId = null;
@@ -2377,7 +2447,7 @@ window.renderProfilesRack = function() {
             const cls = isActive
                 ? 'bg-primary-container text-cavity-black'
                 : 'bg-cavity-black text-text-chalk border border-border-hardware hover:border-primary-container';
-            const label = tag === 'all' ? 'ALLE' : escapeUiHtml(tag);
+            const label = tag === 'all' ? uiT('lbl_all', 'ALLE') : escapeUiHtml(tag);
             return `<button type="button" data-filter-tag="${escapeUiHtml(tag)}" class="px-3 py-1.5 ${cls} font-label-micro font-bold uppercase shadow-[2px_2px_0_#000] cursor-pointer shrink-0">${label}</button>`;
         }).join('');
 
@@ -2413,11 +2483,12 @@ window.renderProfilesRack = function() {
     });
 
     if (badgeEl) {
-        badgeEl.innerText = `${String(filtered.length).padStart(2, '0')} PROFILES`;
+        const fStr = String(filtered.length).padStart(2, '0');
+        badgeEl.innerText = uiT('lbl_profiles_count', `${fStr} PROFILES`, { n: fStr });
     }
 
     if (filtered.length === 0) {
-        listEl.innerHTML = `<div class="col-span-full bg-surface-rack border border-border-hardware p-6 text-center text-label-micro text-text-dim uppercase">KEINE KLANGPROFILE GEFUNDEN</div>`;
+        listEl.innerHTML = `<div class="col-span-full bg-surface-rack border border-border-hardware p-6 text-center text-label-micro text-text-dim uppercase">${escapeUiHtml(uiT('lbl_profiles_none', 'KEINE KLANGPROFILE GEFUNDEN'))}</div>`;
         return;
     }
 
@@ -2453,8 +2524,8 @@ window.renderProfilesRack = function() {
             <div class="flex items-center justify-between gap-2 pt-0.5">
                 <span class="text-[9px] text-secondary uppercase">${escapeUiHtml(String(s.wave || 'darkpad').toUpperCase())} · ${(s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4}P/${(s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2}V</span>
                 <div class="flex items-center gap-1.5">
-                    <button type="button" data-profile-play="${escapeUiHtml(String(pano.id))}" aria-label="Play ${safeTitle}" class="min-h-[40px] px-3 py-2 bg-cavity-black border border-border-hardware text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">▶ PLAY</button>
-                    <button type="button" data-profile-load="${escapeUiHtml(String(pano.id))}" aria-label="Load ${safeTitle} in Synth" class="min-h-[40px] px-3 py-2 bg-primary-container text-cavity-black border border-cavity-black font-label-micro font-bold uppercase cursor-pointer">SYNTH</button>
+                    <button type="button" data-profile-play="${escapeUiHtml(String(pano.id))}" aria-label="Play ${safeTitle}" class="min-h-[40px] px-3 py-2 bg-cavity-black border border-border-hardware text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">${escapeUiHtml(uiT('btn_play', '▶ PLAY'))}</button>
+                    <button type="button" data-profile-load="${escapeUiHtml(String(pano.id))}" aria-label="Load ${safeTitle} in Synth" class="min-h-[40px] px-3 py-2 bg-primary-container text-cavity-black border border-cavity-black font-label-micro font-bold uppercase cursor-pointer">${escapeUiHtml(uiT('btn_synth', 'SYNTH'))}</button>
                 </div>
             </div>
         </article>`;

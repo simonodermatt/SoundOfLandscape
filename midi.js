@@ -2,16 +2,20 @@ window.midiInput = null;
 window.midiOutput = null;
 window.midiAccess = null;
 
+function midiT(key, fb) {
+    return (typeof window.solT === 'function') ? window.solT(key, fb) : fb;
+}
+
 // Initialize MIDI Access
 window.initMIDI = function() {
     let btn = document.getElementById('btn-init-midi');
-    if (btn) btn.innerText = "[ STARTING... ]";
+    if (btn) btn.innerText = midiT('btn_midi_starting', "[ STARTING... ]");
 
     if (navigator.requestMIDIAccess) {
         navigator.requestMIDIAccess().then(onMIDISuccess, onMIDIFailure);
     } else {
-        alert("Web MIDI API wird von deinem Browser nicht unterstützt.");
-        if (btn) btn.innerText = "[ CONNECT MIDI ]";
+        alert(midiT('err_midi_unsupported', "Web MIDI API wird von deinem Browser nicht unterstützt."));
+        if (btn) btn.innerText = midiT('btn_connect_midi', "[ CONNECT MIDI ]");
     }
 };
 
@@ -42,7 +46,7 @@ function onMIDISuccess(midiAccess) {
     window.midiAccess = midiAccess;
     let btn = document.getElementById('btn-init-midi');
     if (btn) {
-        btn.innerText = "[ MIDI ACTIVE ]";
+        btn.innerText = midiT('btn_midi_active', "[ MIDI ACTIVE ]");
         btn.style.background = "#00BFFF";
         btn.style.color = "#1a1a1a";
     }
@@ -61,9 +65,9 @@ function onMIDISuccess(midiAccess) {
 
 function onMIDIFailure(msg) {
     console.error("Failed to get MIDI access - " + msg);
-    alert("Fehler beim Zugriff auf MIDI-Geräte: " + msg);
+    alert(midiT('err_midi_access', "Fehler beim Zugriff auf MIDI-Geräte: ") + msg);
     let btn = document.getElementById('btn-init-midi');
-    if (btn) btn.innerText = "[ CONNECT MIDI ]";
+    if (btn) btn.innerText = midiT('btn_connect_midi', "[ CONNECT MIDI ]");
     updateMidiTelemetry(false);
 }
 
@@ -77,8 +81,8 @@ function populateMIDIDropdowns() {
     let currentIn = selectIn.value;
     let currentOut = selectOut.value;
 
-    selectIn.innerHTML = '<option value="">-- NO MIDI IN --</option>';
-    selectOut.innerHTML = '<option value="">-- NO MIDI OUT --</option>';
+    selectIn.innerHTML = `<option value="">${midiT('midi_no_in', '-- NO MIDI IN --')}</option>`;
+    selectOut.innerHTML = `<option value="">${midiT('midi_no_out', '-- NO MIDI OUT --')}</option>`;
 
     if (window.midiAccess) {
         for (let input of window.midiAccess.inputs.values()) {
