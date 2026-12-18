@@ -8,7 +8,7 @@
  *  - sol-tiles-v1   : OpenStreetMap Kartenausschnitte (mit Offline-Grid-Placeholder)
  */
 
-const SHELL_CACHE = 'sol-shell-v1';
+const SHELL_CACHE = 'sol-shell-v2';
 const RUNTIME_CACHE = 'sol-runtime-v1';
 const DATA_CACHE = 'sol-data-v1';
 const TILES_CACHE = 'sol-tiles-v1';
@@ -18,7 +18,7 @@ const SHELL_ASSETS = [
     './',
     './index.html',
     './manifest.webmanifest',
-    './style.css?v=21',
+    './style.css?v=22',
     './warmSynthEngine.js?v=4',
     './experimental/chimera-jodel/dist/chimera-anatomy.js?v=4',
     './experimental/chimera-jodel/chimera-jodel-bridge.js?v=19',
@@ -32,8 +32,8 @@ const SHELL_ASSETS = [
     './audio.js?v=12',
     './relief.js',
     './midi.js',
-    './ui.js?v=22',
-    './pwa.js?v=1',
+    './ui.js?v=23',
+    './pwa.js?v=2',
     './yodel-engine.js',
     './Logo.png',
     './icon-192.png',
