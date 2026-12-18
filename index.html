@@ -140,7 +140,7 @@
     </script>
 
     <!-- Custom Hardware Stylesheet -->
-    <link rel="stylesheet" href="style.css?v=22" />
+    <link rel="stylesheet" href="style.css?v=23" />
 </head>
 <body class="bg-surface font-body-mono text-on-surface antialiased selection:bg-primary-container selection:text-cavity-black">
 
@@ -188,19 +188,19 @@
             <nav id="desktop-nav" class="hidden lg:flex items-center gap-1 bg-cavity-black p-1 border border-border-hardware" aria-label="Module Navigation">
                 <button type="button" data-tab-target="gps" onclick="window.switchAppTab('gps')" class="is-active px-3 py-1.5 text-label-micro font-bold uppercase tracking-wider border border-transparent text-text-chalk hover:text-primary-container transition-none cursor-pointer flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-[14px]">explore</span>
-                    <span>GPS</span>
+                    <span data-i18n="nav_gps">GPS</span>
                 </button>
                 <button type="button" data-tab-target="profiles" onclick="window.switchAppTab('profiles')" class="px-3 py-1.5 text-label-micro font-bold uppercase tracking-wider border border-transparent text-text-chalk hover:text-primary-container transition-none cursor-pointer flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-[14px]">view_module</span>
-                    <span>PROFILES</span>
+                    <span data-i18n="nav_profiles">PROFILE</span>
                 </button>
                 <button type="button" data-tab-target="rec" onclick="window.switchAppTab('rec')" class="px-3 py-1.5 text-label-micro font-bold uppercase tracking-wider border border-transparent text-text-chalk hover:text-primary-container transition-none cursor-pointer flex items-center gap-1.5">
                     <span class="w-2 h-2 rounded-full bg-hazard-red"></span>
-                    <span>REC</span>
+                    <span data-i18n="nav_rec">REC</span>
                 </button>
                 <button type="button" data-tab-target="synth" onclick="window.switchAppTab('synth')" class="px-3 py-1.5 text-label-micro font-bold uppercase tracking-wider border border-transparent text-text-chalk hover:text-primary-container transition-none cursor-pointer flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-[14px]">tune</span>
-                    <span>SYNTH</span>
+                    <span data-i18n="nav_synth">SYNTH</span>
                 </button>
             </nav>
 
@@ -230,19 +230,19 @@
                     </select>
                 </div>
 
-                <button type="button" id="user-display" onclick="changeUserName()" title="Namen ändern" class="hidden sm:inline-flex items-center bg-cavity-black border border-border-hardware px-2 py-1 text-[10px] text-secondary uppercase cursor-pointer hover:border-primary-container truncate max-w-[110px]">👤 Gast</button>
+                <button type="button" id="user-display" onclick="changeUserName()" data-i18n-title="btn_user_title" title="Namen ändern" class="hidden sm:inline-flex items-center bg-cavity-black border border-border-hardware px-2 py-1 text-[10px] text-secondary uppercase cursor-pointer hover:border-primary-container truncate max-w-[110px]">👤 Gast</button>
 
-                <button type="button" id="btn-install-app" onclick="window.handleInstallButtonClick && window.handleInstallButtonClick()" title="Als App installieren (Offline-fähig)" aria-label="App installieren" class="h-[30px] px-2 sm:px-2.5 inline-flex items-center gap-1 bg-cavity-black border border-primary-container/70 text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase tracking-wider cursor-pointer shrink-0 transition-none">
+                <button type="button" id="btn-install-app" onclick="window.handleInstallButtonClick && window.handleInstallButtonClick()" data-i18n-title="btn_install_tooltip" title="Als App installieren (Offline-fähig)" aria-label="App installieren" class="h-[30px] px-2 sm:px-2.5 inline-flex items-center gap-1 bg-cavity-black border border-primary-container/70 text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase tracking-wider cursor-pointer shrink-0 transition-none">
                     <span id="btn-install-icon" class="material-symbols-outlined text-[15px]">install_desktop</span>
-                    <span class="hidden md:inline">APP INSTALL</span>
-                    <span class="md:hidden text-[9px]">APP</span>
+                    <span data-i18n="btn_install_full" class="hidden md:inline">APP INSTALL</span>
+                    <span data-i18n="btn_install_short" class="md:hidden text-[9px]">APP</span>
                 </button>
 
-                <button type="button" id="btn-header-info" onclick="openInfoModal()" title="Projekt Info" aria-label="Projekt Info" class="w-[30px] h-[30px] inline-flex items-center justify-center bg-surface-rack border border-border-hardware text-text-chalk hover:border-primary-container hover:text-primary-container cursor-pointer">
+                <button type="button" id="btn-header-info" onclick="openInfoModal()" data-i18n-title="btn_info_title" data-i18n-aria="btn_info_title" title="Projekt Info" aria-label="Projekt Info" class="w-[30px] h-[30px] inline-flex items-center justify-center bg-surface-rack border border-border-hardware text-text-chalk hover:border-primary-container hover:text-primary-container cursor-pointer">
                     <span class="material-symbols-outlined text-[16px]">info</span>
                 </button>
 
-                <a href="admin.html" id="admin-lock-btn" title="Admin Dashboard" aria-label="Admin Dashboard">
+                <a href="admin.html" id="admin-lock-btn" data-i18n-title="btn_admin_title" data-i18n-aria="btn_admin_title" title="Admin Dashboard" aria-label="Admin Dashboard">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                         <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -267,7 +267,7 @@
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
 
                 <!-- Left/Main 8 Cols on Desktop: Cartography Chassis -->
-                <div class="lg:col-span-8 flex flex-col bg-surface-rack border border-border-hardware p-2 sm:p-3 shadow-[4px_4px_0_#0e0e0e] order-2 lg:order-1">
+                <div class="lg:col-span-8 min-w-0 flex flex-col bg-surface-rack border border-border-hardware p-2 sm:p-3 shadow-[4px_4px_0_#0e0e0e] order-2 lg:order-1">
                     <!-- Cartography HUD Header -->
                     <div class="flex flex-wrap items-center justify-between gap-2 bg-cavity-black px-3 py-2 mb-2 border border-border-hardware">
                         <div class="flex items-center gap-2">
@@ -315,7 +315,7 @@
                 </div>
 
                 <!-- Right 4 Cols on Desktop: Telemetry Bus, 3-Key Keypad, Quick Tone Matrix -->
-                <div class="lg:col-span-4 flex flex-col gap-3 order-1 lg:order-2">
+                <div class="lg:col-span-4 min-w-0 flex flex-col gap-3 order-1 lg:order-2">
 
                     <!-- Geo Telemetry Bus -->
                     <div class="bg-surface-rack border border-border-hardware p-3 flex flex-col gap-1.5 shadow-[4px_4px_0_#0e0e0e]">
@@ -330,13 +330,13 @@
                             <span id="gps-telemetry-coords" class="text-text-chalk tracking-tight">LAT: 46.8182° N // LON: 8.2275° E</span>
                         </div>
                         <div class="grid grid-cols-2 gap-2 bg-cavity-black p-2 border border-border-hardware mt-0.5">
-                            <div class="flex flex-col">
-                                <span class="font-label-micro text-label-micro text-text-dim uppercase">STANDORTE</span>
-                                <span id="gps-dataset-count" class="font-headline-sm text-primary-container leading-tight">-- STANDORTE</span>
+                            <div class="flex flex-col min-w-0">
+                                <span data-i18n="lbl_standorte" class="font-label-micro text-label-micro text-text-dim uppercase truncate">STANDORTE</span>
+                                <span id="gps-dataset-count" class="font-headline-sm text-primary-container leading-tight truncate">--</span>
                             </div>
-                            <div class="flex flex-col items-end">
-                                <span class="font-label-micro text-label-micro text-text-dim uppercase">ARCHIVE</span>
-                                <span id="gps-presets-count" class="font-headline-sm text-text-chalk leading-tight">-- PRESETS</span>
+                            <div class="flex flex-col items-end min-w-0">
+                                <span data-i18n="lbl_archive" class="font-label-micro text-label-micro text-text-dim uppercase truncate">ARCHIVE</span>
+                                <span id="gps-presets-count" class="font-headline-sm text-text-chalk leading-tight truncate">--</span>
                             </div>
                         </div>
                     </div>
@@ -345,55 +345,55 @@
                     <div class="flex flex-col gap-2">
                         <div class="grid grid-cols-3 gap-2">
                             <!-- Key 1: Vinyl -->
-                            <button type="button" id="btn-quick-vinyl" onclick="window.switchAppTab('rec')" class="flex flex-col items-start justify-between p-2.5 bg-surface-container-high hover:bg-primary-container hover:text-cavity-black text-text-chalk border border-cavity-black shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 text-left transition-none h-24 cursor-pointer group">
+                            <button type="button" id="btn-quick-vinyl" onclick="window.switchAppTab('rec')" class="min-w-0 flex flex-col items-start justify-between p-2 sm:p-2.5 bg-surface-container-high hover:bg-primary-container hover:text-cavity-black text-text-chalk border border-cavity-black shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 text-left transition-none h-24 cursor-pointer group overflow-hidden">
                                 <div class="flex items-center justify-between w-full">
                                     <span class="font-headline-md leading-none">◓</span>
                                     <span class="w-1.5 h-1.5 bg-primary-container group-hover:bg-cavity-black"></span>
                                 </div>
-                                <div class="flex flex-col">
+                                <div class="flex flex-col w-full min-w-0">
                                     <span class="font-label-micro text-label-micro uppercase text-text-dim group-hover:text-cavity-black">MOD_01</span>
-                                    <span class="text-[10px] font-bold uppercase tracking-tight leading-tight">VINYL SONIFIKATION</span>
+                                    <span data-i18n="btn_vinyl_sonification" class="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight leading-tight break-words w-full">VINYL SONIFIKATION</span>
                                 </div>
                             </button>
 
                             <!-- Key 2: Relief Scanner -->
-                            <button type="button" id="btn-relief-scan" onclick="window.startReliefScan()" class="flex flex-col items-start justify-between p-2.5 bg-surface-container-high hover:bg-secondary hover:text-cavity-black text-text-chalk border border-cavity-black shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 text-left transition-none h-24 cursor-pointer group">
+                            <button type="button" id="btn-relief-scan" onclick="window.startReliefScan()" class="min-w-0 flex flex-col items-start justify-between p-2 sm:p-2.5 bg-surface-container-high hover:bg-secondary hover:text-cavity-black text-text-chalk border border-cavity-black shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 text-left transition-none h-24 cursor-pointer group overflow-hidden">
                                 <div class="flex items-center justify-between w-full">
                                     <span class="font-headline-md leading-none text-secondary group-hover:text-cavity-black">◬</span>
                                     <span class="w-1.5 h-1.5 bg-secondary group-hover:bg-cavity-black"></span>
                                 </div>
-                                <div class="flex flex-col">
+                                <div class="flex flex-col w-full min-w-0">
                                     <span class="font-label-micro text-label-micro uppercase text-text-dim group-hover:text-cavity-black">MOD_02</span>
-                                    <span class="btn-label text-[10px] font-bold uppercase tracking-tight leading-tight">RELIEF SCANNER</span>
+                                    <span data-i18n="btn_relief_scan" class="btn-label text-[9px] sm:text-[10px] font-bold uppercase tracking-tight leading-tight break-words w-full">RELIEF SCANNER</span>
                                 </div>
                             </button>
 
                             <!-- Key 3: Profiles -->
-                            <button type="button" id="btn-quick-profiles" onclick="window.switchAppTab('profiles')" class="flex flex-col items-start justify-between p-2.5 bg-surface-container-high hover:bg-tertiary hover:text-cavity-black text-text-chalk border border-cavity-black shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 text-left transition-none h-24 cursor-pointer group">
+                            <button type="button" id="btn-quick-profiles" onclick="window.switchAppTab('profiles')" class="min-w-0 flex flex-col items-start justify-between p-2 sm:p-2.5 bg-surface-container-high hover:bg-tertiary hover:text-cavity-black text-text-chalk border border-cavity-black shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 text-left transition-none h-24 cursor-pointer group overflow-hidden">
                                 <div class="flex items-center justify-between w-full">
                                     <span class="font-headline-md leading-none text-tertiary group-hover:text-cavity-black">▤</span>
                                     <span class="w-1.5 h-1.5 bg-tertiary group-hover:bg-cavity-black"></span>
                                 </div>
-                                <div class="flex flex-col">
+                                <div class="flex flex-col w-full min-w-0">
                                     <span class="font-label-micro text-label-micro uppercase text-text-dim group-hover:text-cavity-black">MOD_03</span>
-                                    <span class="text-[10px] font-bold uppercase tracking-tight leading-tight">KLANG PROFILE</span>
+                                    <span data-i18n="btn_klang_profile" class="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight leading-tight break-words w-full">KLANG PROFILE</span>
                                 </div>
                             </button>
                         </div>
 
                         <!-- Secondary Meta Triggers -->
                         <div class="grid grid-cols-2 gap-2">
-                            <button type="button" id="btn-open-info" onclick="openInfoModal()" class="flex items-center justify-between px-3 py-2 bg-surface-container border border-border-hardware text-text-chalk hover:border-primary-container shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 cursor-pointer">
-                                <span class="text-[11px] font-bold uppercase flex items-center gap-1.5">
-                                    <span class="text-primary-container">◈</span> PROJEKT // INFO
+                            <button type="button" id="btn-open-info" onclick="openInfoModal()" class="min-w-0 flex items-center justify-between px-2.5 sm:px-3 py-2 bg-surface-container border border-border-hardware text-text-chalk hover:border-primary-container shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 cursor-pointer">
+                                <span class="text-[10px] sm:text-[11px] font-bold uppercase flex items-center gap-1.5 min-w-0 truncate">
+                                    <span class="text-primary-container shrink-0">◈</span> <span data-i18n="btn_projekt_info" class="truncate">PROJEKT // INFO</span>
                                 </span>
-                                <span class="font-label-micro text-text-dim">[ DOC ]</span>
+                                <span class="font-label-micro text-text-dim shrink-0">[ DOC ]</span>
                             </button>
-                            <button type="button" id="btn-open-contact" onclick="openContactModal()" class="flex items-center justify-between px-3 py-2 bg-surface-container border border-border-hardware text-text-chalk hover:border-secondary shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 cursor-pointer">
-                                <span class="text-[11px] font-bold uppercase flex items-center gap-1.5">
-                                    <span class="material-symbols-outlined text-[14px] text-secondary">mail</span> KONTAKT
+                            <button type="button" id="btn-open-contact" onclick="openContactModal()" class="min-w-0 flex items-center justify-between px-2.5 sm:px-3 py-2 bg-surface-container border border-border-hardware text-text-chalk hover:border-secondary shadow-[2px_2px_0_#0e0e0e] active:shadow-none active:translate-x-0.5 active:translate-y-0.5 cursor-pointer">
+                                <span class="text-[10px] sm:text-[11px] font-bold uppercase flex items-center gap-1.5 min-w-0 truncate">
+                                    <span class="material-symbols-outlined text-[14px] text-secondary shrink-0">mail</span> <span data-i18n="btn_kontakt" class="truncate">KONTAKT</span>
                                 </span>
-                                <span class="font-label-micro text-text-dim">[ MAIL ]</span>
+                                <span class="font-label-micro text-text-dim shrink-0">[ MAIL ]</span>
                             </button>
                         </div>
                     </div>
@@ -412,12 +412,12 @@
                             <!-- Elevation Cutoff -->
                             <div class="flex flex-col gap-1.5">
                                 <div class="flex items-center justify-between font-label-micro text-label-micro">
-                                    <label for="quick-elevation-cutoff" class="text-text-dim uppercase">ELEVATION CUTOFF</label>
-                                    <span id="quick-elevation-val" class="text-primary-container font-bold">ALLE</span>
+                                    <label for="quick-elevation-cutoff" data-i18n="lbl_elevation_cutoff" class="text-text-dim uppercase">ELEVATION CUTOFF</label>
+                                    <span id="quick-elevation-val" data-i18n="lbl_elev_all" class="text-primary-container font-bold">ALLE</span>
                                 </div>
                                 <input type="range" id="quick-elevation-cutoff" aria-label="Elevation Cutoff" class="te-horiz-range" min="0" max="4500" step="100" value="0" />
                                 <div class="flex justify-between font-label-micro text-text-dim">
-                                    <span>0M (ALLE)</span>
+                                    <span data-i18n="lbl_elev_0m">0M (ALLE)</span>
                                     <span>4,500M</span>
                                 </div>
                             </div>
@@ -425,11 +425,11 @@
                             <!-- Key Scale Filter -->
                             <div class="flex flex-col gap-1.5">
                                 <div class="flex items-center justify-between font-label-micro text-label-micro">
-                                    <span class="text-text-dim uppercase">KEY SCALE FILTER</span>
+                                    <span data-i18n="lbl_key_scale" class="text-text-dim uppercase">KEY SCALE FILTER</span>
                                     <span class="text-secondary font-bold">432 / 440 HZ</span>
                                 </div>
                                 <div id="quick-scale-buttons" class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-1">
-                                    <button type="button" data-scale="all" class="is-active px-2 py-1.5 bg-secondary text-cavity-black font-label-micro font-bold uppercase cursor-pointer shadow-[1px_1px_0_#000]">ALL</button>
+                                    <button type="button" data-scale="all" data-i18n="lbl_all" class="is-active px-2 py-1.5 bg-secondary text-cavity-black font-label-micro font-bold uppercase cursor-pointer shadow-[1px_1px_0_#000]">ALLE</button>
                                     <button type="button" data-scale="major" class="px-2 py-1.5 bg-surface-rack text-text-chalk hover:bg-surface-container-highest font-label-micro font-bold uppercase cursor-pointer shadow-[1px_1px_0_#000]">NAT</button>
                                     <button type="button" data-scale="minor" class="px-2 py-1.5 bg-surface-rack text-text-chalk hover:bg-surface-container-highest font-label-micro font-bold uppercase cursor-pointer shadow-[1px_1px_0_#000]">MIN</button>
                                     <button type="button" data-scale="lydian" class="px-2 py-1.5 bg-surface-rack text-text-chalk hover:bg-surface-container-highest font-label-micro font-bold uppercase cursor-pointer shadow-[1px_1px_0_#000]">LYD</button>
@@ -443,30 +443,30 @@
             </div>
 
             <!-- ERFASSTE FOTOS & HORIZONT-DATEN Carousel -->
-            <section id="home-carousel-section" class="bg-surface-rack border border-border-hardware p-3 flex flex-col gap-3 shadow-[4px_4px_0_#0e0e0e]">
+            <section id="home-carousel-section" class="bg-surface-rack border border-border-hardware p-3 flex flex-col gap-3 shadow-[4px_4px_0_#0e0e0e] min-w-0">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2 h-2 bg-primary-container"></span>
-                        <h2 class="font-headline-sm text-headline-sm text-text-chalk uppercase tracking-tight">ERFASSTE FOTOS &amp; HORIZONT-DATEN</h2>
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2 h-2 bg-primary-container shrink-0"></span>
+                        <h2 data-i18n="hdr_carousel" class="font-headline-sm text-headline-sm text-text-chalk uppercase tracking-tight">ERFASSTE FOTOS &amp; HORIZONT-DATEN</h2>
                     </div>
                     <span class="font-label-micro text-label-micro text-text-dim uppercase">[ STANDORTE // ARCHIVE ]</span>
                 </div>
 
                 <!-- Filter Pills -->
                 <div id="home-carousel-filters" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                    <button type="button" data-filter="all" class="px-2.5 py-1 bg-primary-container text-cavity-black font-label-micro font-bold uppercase shadow-[1px_1px_0_#000] cursor-pointer shrink-0">ALLE</button>
+                    <button type="button" data-filter="all" data-i18n="lbl_all" class="px-2.5 py-1 bg-primary-container text-cavity-black font-label-micro font-bold uppercase shadow-[1px_1px_0_#000] cursor-pointer shrink-0">ALLE</button>
                 </div>
 
                 <!-- Horizontal Strip populated by ui.js -->
                 <div id="home-horizon-carousel" class="flex gap-3 overflow-x-auto pb-2 min-h-[140px]">
-                    <div class="w-full bg-cavity-black border border-border-hardware p-4 flex items-center justify-center text-label-micro text-text-dim uppercase">
+                    <div data-i18n="lbl_loading_panoramas" class="w-full bg-cavity-black border border-border-hardware p-4 flex items-center justify-center text-label-micro text-text-dim uppercase">
                         LADE PANORAMA-ARCHIVE...
                     </div>
                 </div>
             </section>
 
             <!-- Industrial Footer -->
-            <footer id="app-footer" class="bg-surface-rack border border-border-hardware p-4 flex flex-col gap-3 text-text-dim shadow-[4px_4px_0_#0e0e0e]">
+            <footer id="app-footer" class="bg-surface-rack border border-border-hardware p-4 flex flex-col gap-3 text-text-dim shadow-[4px_4px_0_#0e0e0e] min-w-0">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border-hardware pb-2">
                     <div class="flex flex-col">
                         <span class="font-headline-sm text-text-chalk uppercase tracking-tight">SOUND OF LANDSCAPE</span>
@@ -477,10 +477,10 @@
                         <span class="font-label-micro text-secondary uppercase">SWISS TOPO // WASM VOCAL</span>
                     </div>
                 </div>
-                <div class="grid grid-cols-3 gap-2 font-label-micro uppercase text-text-chalk">
-                    <a class="bg-cavity-black border border-border-hardware p-2 text-center hover:bg-primary-container hover:text-cavity-black transition-none" href="impressum.html">[ IMPRESSUM ]</a>
-                    <a class="bg-cavity-black border border-border-hardware p-2 text-center hover:bg-primary-container hover:text-cavity-black transition-none" href="datenschutz.html">[ DATENSCHUTZ ]</a>
-                    <a class="bg-cavity-black border border-border-hardware p-2 text-center hover:bg-primary-container hover:text-cavity-black transition-none" href="admin.html">[ ADMIN // LOCK ]</a>
+                <div class="grid grid-cols-3 gap-1.5 sm:gap-2 font-label-micro uppercase text-text-chalk">
+                    <a data-i18n="btn_impressum" class="min-w-0 truncate bg-cavity-black border border-border-hardware px-1.5 py-2 text-[9px] sm:text-[10px] text-center hover:bg-primary-container hover:text-cavity-black transition-none" href="impressum.html">[ IMPRESSUM ]</a>
+                    <a data-i18n="btn_datenschutz" class="min-w-0 truncate bg-cavity-black border border-border-hardware px-1.5 py-2 text-[9px] sm:text-[10px] text-center hover:bg-primary-container hover:text-cavity-black transition-none" href="datenschutz.html">[ DATENSCHUTZ ]</a>
+                    <a class="min-w-0 truncate bg-cavity-black border border-border-hardware px-1.5 py-2 text-[9px] sm:text-[10px] text-center hover:bg-primary-container hover:text-cavity-black transition-none" href="admin.html">[ ADMIN // LOCK ]</a>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 font-label-micro pt-1">
                     <span>© 2026 SOUND OF LANDSCAPE</span>
@@ -508,33 +508,33 @@
                     <button type="button" data-filter="all" class="px-3 py-1.5 bg-primary-container text-cavity-black font-label-micro font-bold uppercase shadow-[2px_2px_0_#000] cursor-pointer shrink-0">ALLE</button>
                 </div>
                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input type="search" id="profiles-search" aria-label="Profile suchen" placeholder="SUCHEN (TITEL / ORT / KAMERA)..." class="bg-cavity-black border border-border-hardware px-3 py-1.5 text-[11px] text-text-chalk placeholder:text-text-dim uppercase outline-none focus:border-primary-container w-full sm:min-w-[220px]" />
+                    <input type="search" id="profiles-search" data-i18n-placeholder="ph_search_profiles" aria-label="Profile suchen" placeholder="SUCHEN (TITEL / ORT / KAMERA)..." class="bg-cavity-black border border-border-hardware px-3 py-1.5 text-[11px] text-text-chalk placeholder:text-text-dim uppercase outline-none focus:border-primary-container w-full sm:min-w-[220px]" />
                     <select id="profiles-sort" aria-label="Sortierung" class="bg-cavity-black border border-border-hardware px-3 py-1.5 text-[11px] text-secondary uppercase outline-none focus:border-primary-container cursor-pointer">
-                        <option value="id">SORT: ID</option>
-                        <option value="titel">SORT: TITEL</option>
-                        <option value="datum">SORT: DATUM</option>
-                        <option value="elevation">SORT: ELEVATION</option>
+                        <option value="id" data-i18n="sort_id">SORT: ID</option>
+                        <option value="titel" data-i18n="sort_titel">SORT: TITEL</option>
+                        <option value="datum" data-i18n="sort_datum">SORT: DATUM</option>
+                        <option value="elevation" data-i18n="sort_elevation">SORT: HÖHE</option>
                     </select>
                 </div>
             </div>
 
             <!-- Active Profile Hero Card (Putty-Chalk OP-1 LCD Chassis) -->
-            <article id="profiles-hero-card" class="bg-surface-hardware text-cavity-black p-4 border-2 border-cavity-black shadow-[4px_4px_0_#0e0e0e] flex flex-col gap-3">
+            <article id="profiles-hero-card" class="bg-surface-hardware text-cavity-black p-4 border-2 border-cavity-black shadow-[4px_4px_0_#0e0e0e] flex flex-col gap-3 min-w-0">
                 <div class="flex flex-wrap items-start justify-between gap-2">
-                    <div class="flex flex-col">
+                    <div class="flex flex-col min-w-0">
                         <div class="flex items-center gap-2">
-                            <span class="bg-primary-container text-cavity-black px-1.5 py-0.5 font-label-micro font-bold uppercase">ACTIVE PROFILE</span>
+                            <span data-i18n="lbl_active_profile" class="bg-primary-container text-cavity-black px-1.5 py-0.5 font-label-micro font-bold uppercase">AKTIVES PROFIL</span>
                             <span class="font-label-micro tracking-widest text-surface-container-highest uppercase font-bold">[ BANK // SOL-DSP ]</span>
                         </div>
-                        <h2 id="hero-title" class="font-headline-md uppercase tracking-tight text-cavity-black font-bold mt-1">KEIN PROFIL AUSGEWÄHLT</h2>
-                        <span id="hero-meta" class="font-label-micro text-surface-container-highest uppercase tracking-wider">WÄHLE EIN PANORAMA AUS DER LISTE ODER KARTE</span>
+                        <h2 id="hero-title" data-i18n="hdr_no_profile" class="font-headline-md uppercase tracking-tight text-cavity-black font-bold mt-1">KEIN PROFIL AUSGEWÄHLT</h2>
+                        <span id="hero-meta" data-i18n="desc_no_profile" class="font-label-micro text-surface-container-highest uppercase tracking-wider">WÄHLE EIN PANORAMA AUS DER LISTE ODER KARTE</span>
                     </div>
                 </div>
 
                 <!-- LCD Waveform Screen -->
                 <div class="bg-cavity-black p-3 relative overflow-hidden flex flex-col justify-between h-36 border border-surface-container-highest shadow-[inset_0_2px_6px_rgba(0,0,0,0.95)]">
                     <div class="flex justify-between items-center z-10 text-secondary">
-                        <span class="font-label-micro tracking-widest uppercase">HORIZON CONTOUR SPECTRUM</span>
+                        <span data-i18n="hdr_contour_spectrum" class="font-label-micro tracking-widest uppercase">HORIZONT KONTUR-SPEKTRUM</span>
                         <span class="font-label-micro text-primary-container uppercase">● CHIMERA / WARM</span>
                     </div>
                     <div class="w-full h-20 relative z-10 flex items-end">
@@ -544,27 +544,27 @@
                         </svg>
                     </div>
                     <div class="flex justify-between text-text-dim z-10 font-label-micro uppercase">
-                        <span>HORIZONT: ANALYZED</span>
-                        <span class="text-tertiary">MODE: TOPOGRAPHIC</span>
+                        <span data-i18n="lbl_analyzed">HORIZONT: ANALYSIERT</span>
+                        <span class="text-tertiary">TOPO</span>
                     </div>
                 </div>
 
                 <!-- Real Metrics Readout -->
                 <div id="hero-metrics" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-surface-container-highest p-1.5 text-cavity-black">
                     <div class="bg-surface-hardware p-1.5 flex flex-col">
-                        <span class="font-label-micro text-surface-container-highest uppercase">ENGINE</span>
+                        <span data-i18n="lbl_engine" class="font-label-micro text-surface-container-highest uppercase">ENGINE</span>
                         <span class="font-bold text-xs uppercase">CHIMERA + WARM</span>
                     </div>
                     <div class="bg-surface-hardware p-1.5 flex flex-col">
-                        <span class="font-label-micro text-surface-container-highest uppercase">MODUS</span>
-                        <span class="font-bold text-xs uppercase">STANDBY</span>
+                        <span data-i18n="lbl_modus" class="font-label-micro text-surface-container-highest uppercase">MODUS</span>
+                        <span data-i18n="lbl_standby" class="font-bold text-xs uppercase">BEREIT</span>
                     </div>
                     <div class="bg-surface-hardware p-1.5 flex flex-col">
-                        <span class="font-label-micro text-surface-container-highest uppercase">DATUM</span>
+                        <span data-i18n="lbl_datum" class="font-label-micro text-surface-container-highest uppercase">DATUM</span>
                         <span class="font-bold text-xs uppercase">--</span>
                     </div>
                     <div class="bg-surface-hardware p-1.5 flex flex-col">
-                        <span class="font-label-micro text-surface-container-highest uppercase">QUELLE</span>
+                        <span data-i18n="lbl_quelle" class="font-label-micro text-surface-container-highest uppercase">QUELLE</span>
                         <span class="font-bold text-xs uppercase text-on-primary-fixed-variant">OPTICAL / TOPO</span>
                     </div>
                 </div>
@@ -573,29 +573,29 @@
                 <div class="flex flex-wrap items-center gap-2 pt-1">
                     <button type="button" id="btn-hero-audition" class="px-4 py-2.5 bg-primary-container text-cavity-black font-label-hardware font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none cursor-pointer flex items-center gap-1.5">
                         <span class="material-symbols-outlined text-[16px]">play_arrow</span>
-                        <span>AUDITION</span>
+                        <span data-i18n="btn_audition">AUDITION</span>
                     </button>
                     <button type="button" id="btn-hero-load-synth" class="px-4 py-2.5 bg-cavity-black text-text-chalk hover:text-primary-container font-label-hardware font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none cursor-pointer flex items-center gap-1.5">
                         <span class="material-symbols-outlined text-[16px]">tune</span>
-                        <span>LOAD TO SYNTH</span>
+                        <span data-i18n="btn_load_to_synth">IN SYNTH LADEN</span>
                     </button>
                 </div>
             </article>
 
             <!-- Sound Profile Cards Grid -->
             <div id="profiles-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                <div class="col-span-full bg-surface-rack border border-border-hardware p-6 text-center text-label-micro text-text-dim uppercase">
+                <div data-i18n="lbl_profiles_loading" class="col-span-full bg-surface-rack border border-border-hardware p-6 text-center text-label-micro text-text-dim uppercase">
                     LADE KLANGPROFILE...
                 </div>
             </div>
 
             <!-- Master Operations Bus -->
             <div class="bg-surface-rack border border-border-hardware p-3 flex flex-wrap items-center justify-between gap-2 shadow-[4px_4px_0_#0e0e0e]">
-                <span class="font-label-micro text-text-dim uppercase">MASTER OPERATIONS BUS</span>
+                <span data-i18n="lbl_master_bus" class="font-label-micro text-text-dim uppercase">MASTER OPERATIONS BUS</span>
                 <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" id="btn-profiles-new-scan" onclick="window.switchAppTab('gps'); if(window.startReliefScan) window.startReliefScan();" class="px-3 py-2 bg-primary-container text-cavity-black font-label-micro font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#000] cursor-pointer">NEW SCAN (+)</button>
-                    <button type="button" id="btn-profiles-export-wav" class="px-3 py-2 bg-surface-container-high text-text-chalk hover:bg-secondary hover:text-cavity-black font-label-micro font-bold uppercase border border-border-hardware shadow-[2px_2px_0_#000] cursor-pointer">EXPORT WAV</button>
-                    <button type="button" id="btn-profiles-export-mid" class="px-3 py-2 bg-surface-container-high text-text-chalk hover:bg-tertiary hover:text-cavity-black font-label-micro font-bold uppercase border border-border-hardware shadow-[2px_2px_0_#000] cursor-pointer">EXPORT MID</button>
+                    <button type="button" id="btn-profiles-new-scan" data-i18n="btn_new_scan" onclick="window.switchAppTab('gps'); if(window.startReliefScan) window.startReliefScan();" class="px-3 py-2 bg-primary-container text-cavity-black font-label-micro font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#000] cursor-pointer">NEW SCAN (+)</button>
+                    <button type="button" id="btn-profiles-export-wav" data-i18n="btn_export_wav_short" class="px-3 py-2 bg-surface-container-high text-text-chalk hover:bg-secondary hover:text-cavity-black font-label-micro font-bold uppercase border border-border-hardware shadow-[2px_2px_0_#000] cursor-pointer">EXPORT WAV</button>
+                    <button type="button" id="btn-profiles-export-mid" data-i18n="btn_export_mid_short" class="px-3 py-2 bg-surface-container-high text-text-chalk hover:bg-tertiary hover:text-cavity-black font-label-micro font-bold uppercase border border-border-hardware shadow-[2px_2px_0_#000] cursor-pointer">EXPORT MID</button>
                 </div>
             </div>
         </section>
@@ -714,52 +714,52 @@
                 <div id="vinyl-controls">
                     <button type="button" class="icon-btn" id="btn-vinyl-generate" onclick="generateVinyl()" title="Vinyl aus allen Panoramen generieren">
                         <span>⚄</span>
-                        <span class="text-[9px] font-bold uppercase tracking-wider">GEN</span>
+                        <span data-i18n="vinyl_btn_gen" class="text-[9px] font-bold uppercase tracking-wider">GEN</span>
                     </button>
                     <button type="button" class="icon-btn" id="btn-jodel-compose" onclick="jodelComposeVinyl()" title="Schritt 1: Jodel-Sequenz aus Vinyl berechnen">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19l6.5-11 4.5 6.5 3.5-4.5L22 19H2z"/><path d="M18 3v4M16 5h4"/></svg>
-                        <span class="text-[9px] font-bold uppercase tracking-wider">JODEL GEN</span>
+                        <span data-i18n="vinyl_btn_jodel_gen" class="text-[9px] font-bold uppercase tracking-wider">JODEL GEN</span>
                     </button>
                     <button type="button" class="icon-btn" id="btn-jodel-play" onclick="playJodelVinyl()" title="Schritt 2: Jodel-Stimme über volle Vinyl-Dauer abspielen">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9c1.5 0 2.5 3 4 3s2.5-6 4-6 2.5 9 4 9"/><polygon points="17 8 22 12 17 16 17 8" fill="currentColor"/></svg>
-                        <span class="text-[9px] font-bold uppercase tracking-wider">JODEL PLAY</span>
+                        <span data-i18n="vinyl_btn_jodel_play" class="text-[9px] font-bold uppercase tracking-wider">JODEL PLAY</span>
                     </button>
                     <button type="button" class="icon-btn" id="btn-vinyl-play" onclick="playVinyl()" title="Regulären Vinyl-Synth abspielen">
                         <span>▶</span>
-                        <span class="text-[9px] font-bold uppercase tracking-wider">PLAY</span>
+                        <span data-i18n="vinyl_btn_play" class="text-[9px] font-bold uppercase tracking-wider">PLAY</span>
                     </button>
                     <button type="button" class="icon-btn" id="btn-vinyl-load" onclick="loadVinyl()" title="Laden">
                         <span>⇪</span>
-                        <span class="text-[9px] font-bold uppercase tracking-wider">LOAD</span>
+                        <span data-i18n="vinyl_btn_load" class="text-[9px] font-bold uppercase tracking-wider">LADEN</span>
                     </button>
                     <button type="button" class="icon-btn" id="btn-vinyl-save" onclick="saveVinyl()" title="Speichern">
                         <span>⚑</span>
-                        <span class="text-[9px] font-bold uppercase tracking-wider">SAVE</span>
+                        <span data-i18n="vinyl_btn_save" class="text-[9px] font-bold uppercase tracking-wider">SAVE</span>
                     </button>
                 </div>
 
                 <!-- Bottom Desktop Split: MIDI K.O. II + Vinyl Cuts -->
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
                     <!-- MIDI K.O. II INTERFACE -->
-                    <div class="lg:col-span-5 bg-surface-hardware text-cavity-black border border-cavity-black p-3 flex flex-col gap-2 shadow-[2px_2px_0_#0e0e0e]">
+                    <div class="lg:col-span-5 min-w-0 bg-surface-hardware text-cavity-black border border-cavity-black p-3 flex flex-col gap-2 shadow-[2px_2px_0_#0e0e0e]">
                         <div class="text-[11px] uppercase font-bold tracking-wider text-center">[ MIDI K.O. II INTERFACE ]</div>
                         <div class="flex flex-wrap sm:flex-nowrap gap-1.5 w-full">
-                            <select id="sel_midi_out" onchange="window.selectMidiOutput()" aria-label="MIDI Output" class="flex-1 min-w-[110px] bg-cavity-black text-secondary px-2 py-1.5 outline-none cursor-pointer uppercase text-[11px]">
-                                <option value="">-- NO MIDI OUT --</option>
+                            <select id="sel_midi_out" onchange="window.selectMidiOutput()" aria-label="MIDI Output" class="flex-1 min-w-0 bg-cavity-black text-secondary px-2 py-1.5 outline-none cursor-pointer uppercase text-[11px]">
+                                <option value="" data-i18n="midi_no_out">-- KEIN MIDI OUT --</option>
                             </select>
-                            <select id="sel_midi_in" onchange="window.selectMidiInput()" aria-label="MIDI Input" class="flex-1 min-w-[110px] bg-cavity-black text-secondary px-2 py-1.5 outline-none cursor-pointer uppercase text-[11px]">
-                                <option value="">-- NO MIDI IN --</option>
+                            <select id="sel_midi_in" onchange="window.selectMidiInput()" aria-label="MIDI Input" class="flex-1 min-w-0 bg-cavity-black text-secondary px-2 py-1.5 outline-none cursor-pointer uppercase text-[11px]">
+                                <option value="" data-i18n="midi_no_in">-- KEIN MIDI IN --</option>
                             </select>
                             <input type="number" id="num_midi_channel" value="1" min="1" max="16" title="MIDI Channel" aria-label="MIDI Channel" class="w-14 bg-cavity-black text-secondary px-2 py-1.5 text-center outline-none font-body-mono text-[11px]" />
                         </div>
-                        <button type="button" id="btn-init-midi" class="icon-btn !h-9 !text-[11px] uppercase" onclick="window.initMIDI()">[ CONNECT MIDI ]</button>
+                        <button type="button" id="btn-init-midi" data-i18n="btn_connect_midi" class="icon-btn !h-9 !text-[11px] uppercase" onclick="window.initMIDI()">[ MIDI VERBINDEN ]</button>
                     </div>
 
                     <!-- VINYL CUTS // DUBPLATES -->
-                    <div class="lg:col-span-7 bg-cavity-black border border-border-hardware p-3 flex flex-col gap-2">
+                    <div class="lg:col-span-7 min-w-0 bg-cavity-black border border-border-hardware p-3 flex flex-col gap-2">
                         <div class="flex items-center justify-between">
                             <span class="font-label-micro text-secondary font-bold uppercase tracking-wider">VINYL CUTS // DUBPLATES</span>
-                            <span class="font-label-micro text-text-dim uppercase">COMMUNITY ARCHIVE</span>
+                            <span data-i18n="lbl_community_archive" class="font-label-micro text-text-dim uppercase">COMMUNITY ARCHIV</span>
                         </div>
                         <div id="vinyl-presets-list" class="text-[11px] text-text-dim"></div>
                     </div>
@@ -777,13 +777,13 @@
                     <span class="material-symbols-outlined text-[24px]">tune</span>
                 </div>
                 <div class="flex flex-col gap-1 max-w-md">
-                    <h2 class="font-headline-md text-text-chalk uppercase">KEIN PANORAMA IM SYNTH-RACK GELADEN</h2>
-                    <p class="font-body-base text-text-dim">Wähle ein Panorama in den Klangprofilen oder auf der GPS-Karte aus, oder starte direkt einen topografischen Relief-Scan.</p>
+                    <h2 data-i18n="hdr_no_pano_loaded" class="font-headline-md text-text-chalk uppercase">KEIN PANORAMA IM SYNTH-RACK GELADEN</h2>
+                    <p data-i18n="desc_no_pano_loaded" class="font-body-base text-text-dim">Wähle ein Panorama in den Klangprofilen oder auf der GPS-Karte aus, oder starte direkt einen topografischen Relief-Scan.</p>
                 </div>
                 <div class="flex flex-wrap items-center justify-center gap-2">
-                    <button type="button" onclick="window.switchAppTab('profiles')" class="px-4 py-2 bg-primary-container text-cavity-black font-label-micro font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#000] cursor-pointer">PROFILES ÖFFNEN</button>
-                    <button type="button" onclick="window.switchAppTab('gps')" class="px-4 py-2 bg-surface-container-high text-text-chalk font-label-micro font-bold uppercase border border-border-hardware shadow-[2px_2px_0_#000] cursor-pointer">GPS KARTE</button>
-                    <button type="button" onclick="window.switchAppTab('gps'); if(window.startReliefScan) window.startReliefScan();" class="px-4 py-2 bg-secondary text-cavity-black font-label-micro font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#000] cursor-pointer">RELIEF SCAN</button>
+                    <button type="button" data-i18n="btn_open_profiles" onclick="window.switchAppTab('profiles')" class="px-4 py-2 bg-primary-container text-cavity-black font-label-micro font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#000] cursor-pointer">PROFILE ÖFFNEN</button>
+                    <button type="button" data-i18n="btn_open_gps" onclick="window.switchAppTab('gps')" class="px-4 py-2 bg-surface-container-high text-text-chalk font-label-micro font-bold uppercase border border-border-hardware shadow-[2px_2px_0_#000] cursor-pointer">GPS KARTE</button>
+                    <button type="button" data-i18n="btn_relief_scan_short" onclick="window.switchAppTab('gps'); if(window.startReliefScan) window.startReliefScan();" class="px-4 py-2 bg-secondary text-cavity-black font-label-micro font-bold uppercase border border-cavity-black shadow-[2px_2px_0_#000] cursor-pointer">RELIEF SCAN</button>
                 </div>
             </div>
 
@@ -803,28 +803,28 @@
             <div class="w-6 h-6 rounded-full bg-surface-rack border border-border-hardware flex items-center justify-center mb-0.5">
                 <div class="nav-led w-1.5 h-1.5 rounded-full bg-text-chalk"></div>
             </div>
-            <span class="font-label-micro uppercase tracking-wider">PROFILES</span>
+            <span data-i18n="nav_profiles" class="font-label-micro uppercase tracking-wider">PROFILE</span>
         </button>
 
         <button type="button" data-tab-target="rec" onclick="window.switchAppTab('rec')" class="flex flex-col items-center justify-center min-w-[64px] min-h-[48px] px-2 py-1 rounded text-text-chalk transition-none cursor-pointer">
             <div class="w-6 h-6 rounded-full bg-surface-rack border border-border-hardware flex items-center justify-center mb-0.5">
                 <span class="w-2.5 h-2.5 rounded-full bg-hazard-red"></span>
             </div>
-            <span class="font-label-micro uppercase tracking-wider">REC</span>
+            <span data-i18n="nav_rec" class="font-label-micro uppercase tracking-wider">REC</span>
         </button>
 
         <button type="button" data-tab-target="synth" onclick="window.switchAppTab('synth')" class="flex flex-col items-center justify-center min-w-[64px] min-h-[48px] px-2 py-1 rounded text-text-chalk transition-none cursor-pointer">
             <div class="w-6 h-6 rounded-full bg-surface-rack border border-border-hardware flex items-center justify-center mb-0.5">
                 <span class="material-symbols-outlined text-[15px]">tune</span>
             </div>
-            <span class="font-label-micro uppercase tracking-wider">SYNTH</span>
+            <span data-i18n="nav_synth" class="font-label-micro uppercase tracking-wider">SYNTH</span>
         </button>
 
         <button type="button" data-tab-target="gps" onclick="window.switchAppTab('gps')" class="is-active flex flex-col items-center justify-center min-w-[64px] min-h-[48px] px-2 py-1 rounded text-text-chalk transition-none cursor-pointer">
             <div class="w-6 h-6 rounded-full bg-surface-rack border border-border-hardware flex items-center justify-center mb-0.5">
                 <span class="material-symbols-outlined text-[15px]">explore</span>
             </div>
-            <span class="font-label-micro uppercase tracking-wider">GPS</span>
+            <span data-i18n="nav_gps" class="font-label-micro uppercase tracking-wider">GPS</span>
         </button>
     </div>
 </nav>
@@ -848,20 +848,20 @@
         <div class="flex items-center justify-between border-b border-border-hardware pb-2">
             <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 bg-primary-container"></span>
-                <h2 id="modal-projekt-info-title" class="font-headline-sm uppercase text-text-chalk">PROJEKT // SOUND OF LANDSCAPE</h2>
+                <h2 id="modal-projekt-info-title" data-i18n="modal_info_title" class="font-headline-sm uppercase text-text-chalk">PROJEKT // SOUND OF LANDSCAPE</h2>
             </div>
             <button type="button" id="btn-close-info-modal" onclick="closeInfoModal()" class="w-8 h-8 bg-hazard-red text-cavity-black font-bold border border-cavity-black cursor-pointer">✕</button>
         </div>
         <div class="font-body-base text-text-chalk/90 flex flex-col gap-2.5 text-sm leading-relaxed">
-            <p><strong class="text-primary-container">Sound of Landscape</strong> verwandelt Bergpanoramen, Horizontlinien und topografische Höhenprofile in spielbare Synthesizer- und Vokal-Klanglandschaften.</p>
-            <p><strong class="text-secondary">Chimera Jodel Vocal Synth:</strong> Die in Rust/WebAssembly laufende Vokal-Engine berechnet aus Gipfeln und Tälern dynamische Registerwechsel zwischen Bruststimme und Falsett-Jodel (inkl. M↔F Morphing, Jodelsprung-Intensität und Echtzeit-Anatomie-Ansicht <code>[ VOX ]</code>).</p>
-            <p><strong class="text-tertiary">Hardware &amp; Export:</strong> Neben dem Horizont-Scanner und dem Vinyl Groove Scanner stehen Web-MIDI-Steuerung (Teenage Engineering K.O. II kompatibel) sowie WAV- und MIDI-Export zur Verfügung.</p>
+            <p><strong class="text-primary-container">Sound of Landscape</strong> <span data-i18n="modal_info_p1">verwandelt Bergpanoramen, Horizontlinien und topografische Höhenprofile in spielbare Synthesizer- und Vokal-Klanglandschaften.</span></p>
+            <p><strong data-i18n="modal_info_p2_title" class="text-secondary">Chimera Jodel Vocal Synth:</strong> <span data-i18n="modal_info_p2">Die in Rust/WebAssembly laufende Vokal-Engine berechnet aus Gipfeln und Tälern dynamische Registerwechsel zwischen Bruststimme und Falsett-Jodel (inkl. M↔F Morphing, Jodelsprung-Intensität und Echtzeit-Anatomie-Ansicht [ VOX ]).</span></p>
+            <p><strong data-i18n="modal_info_p3_title" class="text-tertiary">Hardware &amp; Export:</strong> <span data-i18n="modal_info_p3">Neben dem Horizont-Scanner und dem Vinyl Groove Scanner stehen Web-MIDI-Steuerung (Teenage Engineering K.O. II kompatibel) sowie WAV- und MIDI-Export zur Verfügung.</span></p>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-hardware">
-            <button type="button" id="btn-info-open-pwa" onclick="closeInfoModal(); if(window.openPwaModal) window.openPwaModal();" class="px-3 py-1.5 bg-cavity-black border border-primary-container/70 text-label-micro uppercase text-primary-container hover:bg-primary-container hover:text-cavity-black font-bold cursor-pointer">APP &amp; OFFLINE CACHE</button>
+            <button type="button" id="btn-info-open-pwa" data-i18n="btn_app_offline" onclick="closeInfoModal(); if(window.openPwaModal) window.openPwaModal();" class="px-3 py-1.5 bg-cavity-black border border-primary-container/70 text-label-micro uppercase text-primary-container hover:bg-primary-container hover:text-cavity-black font-bold cursor-pointer">APP &amp; OFFLINE CACHE</button>
             <div class="flex items-center gap-2">
-                <a href="impressum.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">IMPRESSUM</a>
-                <a href="datenschutz.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">DATENSCHUTZ</a>
+                <a href="impressum.html" data-i18n="btn_impressum_plain" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">IMPRESSUM</a>
+                <a href="datenschutz.html" data-i18n="btn_datenschutz_plain" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">DATENSCHUTZ</a>
             </div>
         </div>
     </div>
@@ -873,19 +873,19 @@
         <div class="flex items-center justify-between border-b border-border-hardware pb-2">
             <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 bg-secondary"></span>
-                <h2 id="modal-kontakt-title" class="font-headline-sm uppercase text-text-chalk">KONTAKT // INITIATOR</h2>
+                <h2 id="modal-kontakt-title" data-i18n="modal_contact_title" class="font-headline-sm uppercase text-text-chalk">KONTAKT // INITIATOR</h2>
             </div>
             <button type="button" id="btn-close-contact-modal" onclick="closeContactModal()" class="w-8 h-8 bg-hazard-red text-cavity-black font-bold border border-cavity-black cursor-pointer">✕</button>
         </div>
         <div class="bg-cavity-black border border-border-hardware p-3 flex flex-col gap-1.5 font-body-base text-sm">
             <span class="font-bold text-text-chalk uppercase">Simon Odermatt</span>
-            <span class="text-text-dim">Luzern, Schweiz</span>
+            <span data-i18n="modal_contact_location" class="text-text-dim">Luzern, Schweiz</span>
             <a href="https://simon.amzeichnen.ch" target="_blank" rel="noopener" class="text-secondary hover:text-primary-container underline mt-1">https://simon.amzeichnen.ch</a>
         </div>
-        <p class="font-body-base text-xs text-text-dim">Experimentelle Web-Audio-Applikation zur Sonifikation topografischer Höhenprofile. Community-Presets werden anonym über Supabase gespeichert.</p>
+        <p data-i18n="modal_contact_desc" class="font-body-base text-xs text-text-dim">Experimentelle Web-Audio-Applikation zur Sonifikation topografischer Höhenprofile. Community-Presets werden anonym über Supabase gespeichert.</p>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-border-hardware">
-            <a href="impressum.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-secondary">IMPRESSUM</a>
-            <a href="datenschutz.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-secondary">DATENSCHUTZ</a>
+            <a href="impressum.html" data-i18n="btn_impressum_plain" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-secondary">IMPRESSUM</a>
+            <a href="datenschutz.html" data-i18n="btn_datenschutz_plain" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-secondary">DATENSCHUTZ</a>
         </div>
     </div>
 </div>
@@ -896,7 +896,7 @@
         <div class="flex items-center justify-between border-b border-border-hardware pb-2">
             <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 bg-primary-container"></span>
-                <h2 id="modal-pwa-title" class="font-headline-sm uppercase text-text-chalk">APP // INSTALL &amp; OFFLINE-MODUS</h2>
+                <h2 id="modal-pwa-title" data-i18n="modal_pwa_title" class="font-headline-sm uppercase text-text-chalk">APP // INSTALL &amp; OFFLINE-MODUS</h2>
             </div>
             <button type="button" id="btn-close-pwa-modal" onclick="window.closePwaModal && closePwaModal()" class="w-8 h-8 bg-hazard-red text-cavity-black font-bold border border-cavity-black cursor-pointer">✕</button>
         </div>
@@ -904,68 +904,68 @@
         <!-- Status Strip -->
         <div class="grid grid-cols-3 gap-2 text-[10px] uppercase">
             <div class="bg-cavity-black border border-border-hardware p-2 flex flex-col gap-0.5">
-                <span class="text-text-dim">MODUS</span>
+                <span data-i18n="pwa_mode" class="text-text-dim">MODUS</span>
                 <span id="pwa-stat-mode" class="font-bold text-text-chalk">BROWSER-TAB</span>
             </div>
             <div class="bg-cavity-black border border-border-hardware p-2 flex flex-col gap-0.5">
-                <span class="text-text-dim">SERVICE WORKER</span>
+                <span data-i18n="pwa_sw" class="text-text-dim">SERVICE WORKER</span>
                 <span id="pwa-stat-sw" class="font-bold text-secondary">AKTIV</span>
             </div>
             <div class="bg-cavity-black border border-border-hardware p-2 flex flex-col gap-0.5">
-                <span class="text-text-dim">NETZ</span>
+                <span data-i18n="pwa_net" class="text-text-dim">NETZ</span>
                 <span id="pwa-stat-network" class="font-bold text-secondary">ONLINE</span>
             </div>
         </div>
 
         <!-- Native Prompt Box -->
         <div id="pwa-native-install-box" class="hidden bg-cavity-black border border-primary-container p-3.5 flex flex-col gap-2.5">
-            <p class="font-body-base text-xs text-text-chalk leading-relaxed">Installiere <strong class="text-primary-container">Sound of Landscape</strong> als eigenständige Desktop- oder Mobile-App mit schneller lokal gecachter Chimera-Engine.</p>
+            <p data-i18n="pwa_install_desc" class="font-body-base text-xs text-text-chalk leading-relaxed">Installiere Sound of Landscape als eigenständige Desktop- oder Mobile-App mit schneller lokal gecachter Chimera-Engine.</p>
             <button type="button" id="btn-pwa-native-trigger" onclick="window.triggerNativeInstall && triggerNativeInstall()" class="w-full py-2.5 px-4 bg-primary-container text-cavity-black font-bold text-xs uppercase tracking-wider border border-cavity-black shadow-[3px_3px_0_#000] hover:bg-primary cursor-pointer flex items-center justify-center gap-2">
                 <span class="material-symbols-outlined text-[18px]">download</span>
-                <span>JETZT ALS APP INSTALLIEREN</span>
+                <span data-i18n="pwa_btn_install_now">JETZT ALS APP INSTALLIEREN</span>
             </button>
         </div>
 
         <!-- Platform Fallback Guide -->
         <div id="pwa-platform-guide" class="bg-cavity-black border border-border-hardware p-3.5 flex flex-col gap-2">
-            <span class="text-[10px] font-bold uppercase text-primary-container tracking-wider">MANUELLE APP-INSTALLATION</span>
+            <span data-i18n="pwa_manual_install" class="text-[10px] font-bold uppercase text-primary-container tracking-wider">MANUELLE APP-INSTALLATION</span>
             <p id="pwa-platform-guide-text" class="font-body-base text-xs text-text-chalk/90 leading-relaxed"></p>
         </div>
 
         <!-- Already Installed Box -->
         <div id="pwa-already-installed-box" class="hidden bg-cavity-black border border-secondary/70 p-3 flex items-center gap-2 text-xs text-secondary">
             <span class="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>App läuft im Standalone-Modus — lokale Audio- &amp; Chimera-Engine aktiv.</span>
+            <span data-i18n="pwa_installed_msg">App läuft im Standalone-Modus — lokale Audio- &amp; Chimera-Engine aktiv.</span>
         </div>
 
         <!-- Offline Data Manager -->
         <div id="pwa-offline-box" class="bg-cavity-black border border-border-hardware p-3.5 flex flex-col gap-2.5">
             <div class="flex items-center justify-between gap-2">
-                <span class="text-[10px] font-bold uppercase text-tertiary tracking-wider">OFFLINE-SPEICHER // PANORAMA-PAKET</span>
-                <button type="button" id="btn-refresh-cache-stats" onclick="window.refreshCacheStats && refreshCacheStats()" class="px-2 py-0.5 bg-surface-rack border border-border-hardware text-[9px] uppercase text-text-dim hover:text-text-chalk cursor-pointer">STATUS PRÜFEN</button>
+                <span data-i18n="pwa_offline_hdr" class="text-[10px] font-bold uppercase text-tertiary tracking-wider">OFFLINE-SPEICHER // PANORAMA-PAKET</span>
+                <button type="button" id="btn-refresh-cache-stats" data-i18n="pwa_check_status" onclick="window.refreshCacheStats && refreshCacheStats()" class="px-2 py-0.5 bg-surface-rack border border-border-hardware text-[9px] uppercase text-text-dim hover:text-text-chalk cursor-pointer">STATUS PRÜFEN</button>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10px]">
                 <div class="border border-border-hardware/70 px-2 py-1.5 bg-surface-rack/50">
-                    <span class="text-text-dim block">ENGINE &amp; SHELL</span>
+                    <span data-i18n="pwa_engine_shell" class="text-text-dim block">ENGINE &amp; SHELL</span>
                     <strong id="pwa-cache-shell" class="text-text-chalk">--</strong>
                 </div>
                 <div class="border border-border-hardware/70 px-2 py-1.5 bg-surface-rack/50">
-                    <span class="text-text-dim block">PANORAMAS</span>
+                    <span data-i18n="pwa_panoramas" class="text-text-dim block">PANORAMAS</span>
                     <strong id="pwa-cache-daten" class="text-text-chalk">--</strong>
                 </div>
                 <div class="border border-border-hardware/70 px-2 py-1.5 bg-surface-rack/50">
-                    <span class="text-text-dim block">KARTEN-TILES</span>
+                    <span data-i18n="pwa_map_tiles" class="text-text-dim block">KARTEN-TILES</span>
                     <strong id="pwa-cache-tiles" class="text-text-chalk">--</strong>
                 </div>
             </div>
-            <p class="font-body-base text-[11px] text-text-dim leading-snug">Die Audio-Engine, UI und Chimera WASM-Stimme sind automatisch offline verfügbar. Für Bergtouren ohne Empfang kannst du hier alle geladenen Panorama-Bilder &amp; Horizont-Konturen vorab lokal sichern:</p>
+            <p data-i18n="pwa_offline_hint" class="font-body-base text-[11px] text-text-dim leading-snug">Die Audio-Engine, UI und Chimera WASM-Stimme sind automatisch offline verfügbar. Für Bergtouren ohne Empfang kannst du hier alle geladenen Panorama-Bilder &amp; Horizont-Konturen vorab lokal sichern:</p>
             <div id="pwa-prefetch-bar-wrap" class="hidden w-full h-2 bg-surface-rack border border-border-hardware overflow-hidden">
                 <div id="pwa-prefetch-bar" class="h-full bg-primary-container transition-all duration-150" style="width: 0%;"></div>
             </div>
             <span id="pwa-prefetch-status" class="text-[10px] text-text-dim"></span>
             <div class="flex flex-wrap items-center gap-2 pt-1">
-                <button type="button" id="btn-prefetch-offline" onclick="window.prefetchAllOfflineData && prefetchAllOfflineData()" class="flex-1 py-2 px-3 bg-surface-rack border border-primary-container text-primary-container hover:bg-primary-container hover:text-cavity-black font-bold text-[10px] uppercase tracking-wider cursor-pointer">ALLE PANORAMAS OFFLINE SICHERN</button>
-                <button type="button" id="btn-clear-offline-cache" onclick="window.clearOfflineDataCache && clearOfflineDataCache()" class="py-2 px-2.5 bg-surface-rack border border-border-hardware text-text-dim hover:border-hazard-red hover:text-hazard-red text-[10px] uppercase cursor-pointer">CACHE LEEREN</button>
+                <button type="button" id="btn-prefetch-offline" data-i18n="pwa_btn_prefetch" onclick="window.prefetchAllOfflineData && prefetchAllOfflineData()" class="flex-1 py-2 px-3 bg-surface-rack border border-primary-container text-primary-container hover:bg-primary-container hover:text-cavity-black font-bold text-[10px] uppercase tracking-wider cursor-pointer">ALLE PANORAMAS OFFLINE SICHERN</button>
+                <button type="button" id="btn-clear-offline-cache" data-i18n="pwa_btn_clear" onclick="window.clearOfflineDataCache && clearOfflineDataCache()" class="py-2 px-2.5 bg-surface-rack border border-border-hardware text-text-dim hover:border-hazard-red hover:text-hazard-red text-[10px] uppercase cursor-pointer">CACHE LEEREN</button>
             </div>
         </div>
     </div>
@@ -985,14 +985,14 @@
 
 <!-- Core App Modules -->
 <script src="config.js?v=7"></script>
-<script src="lang.js?v=12"></script>
-<script src="exporter.js?v=3"></script>
-<script src="api.js?v=14"></script>
-<script src="audio.js?v=12"></script>
-<script src="relief.js"></script>
-<script src="midi.js"></script>
-<script src="ui.js?v=23"></script>
-<script src="pwa.js?v=2"></script>
+<script src="lang.js?v=13"></script>
+<script src="exporter.js?v=4"></script>
+<script src="api.js?v=15"></script>
+<script src="audio.js?v=13"></script>
+<script src="relief.js?v=2"></script>
+<script src="midi.js?v=2"></script>
+<script src="ui.js?v=24"></script>
+<script src="pwa.js?v=3"></script>
 
 <!-- Non-conflicting Shell Fallbacks (overridden if Stage 2 JS defines them) -->
 <script>

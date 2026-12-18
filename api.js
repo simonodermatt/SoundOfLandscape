@@ -1,9 +1,14 @@
 // api.js - Datenverwaltung, Netzwerk und Nutzer (Supabase REST)
-window.currentLang = 'de';
+if (!window.currentLang) window.currentLang = 'de';
 window.panoramenDaten = [];
 window.activeSynth = {}; 
 window.panoDataCache = {}; 
 window.currentPresets = []; 
+
+function apiT(key, fallback, vars) {
+    if (typeof window.solT === 'function') return window.solT(key, fallback, vars);
+    return fallback || key;
+}
 
 // Supabase Hilfsfunktionen für URL und Key
 function getSupabaseUrl() {
@@ -42,9 +47,10 @@ function readOfflineJson(key) {
     }
 }
 
-function guardOfflineWrite(actionLabel) {
+function guardOfflineWrite(actionKey, fallbackLabel) {
     if (!isBrowserOffline()) return false;
-    alert(`Offline-Modus: ${actionLabel} erfordert eine aktive Internetverbindung.`);
+    const actionLabel = apiT(actionKey, fallbackLabel);
+    alert(apiT('err_offline_write', `Offline-Modus: ${actionLabel} erfordert eine aktive Internetverbindung.`, { action: actionLabel }));
     return true;
 }
 
@@ -68,7 +74,7 @@ window.updateUserNameDisplay = function() {
     let name = getUserName();
     let display = document.getElementById('user-display');
     if (display) {
-        display.innerText = name ? `👤 ${name}` : "👤 Gast";
+        display.innerText = name ? `👤 ${name}` : `👤 ${apiT('lbl_guest', 'Gast')}`;
     }
 };
 window.updateUserDisplay = window.updateUserNameDisplay;
@@ -85,7 +91,7 @@ window.changeUserName = function() {
 window.loadPresets = async function(panoId) {
     let container = document.getElementById(`preset-list-${panoId}`);
     if(!container) return;
-    container.innerHTML = "<div style='font-size:11px; color:#888;'>Lade Community Presets...</div>";
+    container.innerHTML = `<div style='font-size:11px; color:#888;'>${escapeHTML(apiT('lbl_loading_presets', 'Lade Community Presets...'))}</div>`;
     
     try {
         const sbUrl = getSupabaseUrl();
@@ -118,7 +124,7 @@ window.loadPresets = async function(panoId) {
         
         if (window.currentPresets.length === 0) {
             if (typeof window.syncMasterGain === 'function') window.syncMasterGain();
-            container.innerHTML = "<div style='font-size:11px; color:#888;'>Noch keine Presets vorhanden.</div>";
+            container.innerHTML = `<div style='font-size:11px; color:#888;'>${escapeHTML(apiT('lbl_no_presets', 'Noch keine Presets vorhanden.'))}</div>`;
             return;
         }
         if (typeof window.syncMasterGain === 'function') {
@@ -153,19 +159,19 @@ window.loadPresets = async function(panoId) {
             <div class="preset-item">
                 <input type="checkbox" class="preset-cb" value="${escapeHTML(p.preset_id)}" aria-label="${escapeHTML(p.preset_name || 'Preset')}">
                 <div class="preset-info">
-                    <strong>${escapeHTML(p.preset_name || 'Ohne Namen')}${jodelBadge}</strong>
-                    <span>von ${escapeHTML(p.user_name || 'Unbekannt')}${timeStr}</span>
+                    <strong>${escapeHTML(p.preset_name || apiT('lbl_unnamed', 'Ohne Namen'))}${jodelBadge}</strong>
+                    <span>${escapeHTML(apiT('lbl_by_user', `von ${p.user_name || apiT('lbl_unknown', 'Unbekannt')}`, { user: p.user_name || apiT('lbl_unknown', 'Unbekannt') }))}${timeStr}</span>
                 </div>
-                ${isOwner ? `<button type="button" onclick="deletePreset('${escapeHTML(p.preset_id)}', '${escapeHTML(panoId)}')" class="del-btn" title="Löschen">🗑️</button>` : ''}
+                ${isOwner ? `<button type="button" onclick="deletePreset('${escapeHTML(p.preset_id)}', '${escapeHTML(panoId)}')" class="del-btn" title="${escapeHTML(apiT('btn_delete_title', 'Löschen'))}">🗑️</button>` : ''}
             </div>`;
         });
         container.innerHTML = html;
     } catch(e) { 
         console.error("loadPresets error:", e);
         if (isBrowserOffline()) {
-            container.innerHTML = "<div style='font-size:11px; color:#888;'>Offline — Presets für diesen Standort nicht gecached.</div>";
+            container.innerHTML = `<div style='font-size:11px; color:#888;'>${escapeHTML(apiT('lbl_offline_presets', 'Offline — Presets für diesen Standort nicht gecached.'))}</div>`;
         } else {
-            container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>";
+            container.innerHTML = `<div style='font-size:11px; color:#FF4D4D;'>${escapeHTML(apiT('lbl_err_presets', 'Fehler beim Laden.'))}</div>`;
         }
     }
 };
@@ -294,7 +300,7 @@ window.loadSelectedPreset = function(panoId) {
 };
 
 window.savePreset = async function(panoId) {
-    if (guardOfflineWrite("Speichern von Presets")) return;
+    if (guardOfflineWrite('action_save_presets', "Speichern von Presets")) return;
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     let name = getUserName();
     
@@ -373,7 +379,7 @@ window.savePreset = async function(panoId) {
 };
 
 window.deletePreset = async function(presetId, panoId) {
-    if (guardOfflineWrite("Löschen von Presets")) return;
+    if (guardOfflineWrite('action_delete_presets', "Löschen von Presets")) return;
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     if(!confirm(t.alert_delete || "Möchtest du dieses Preset wirklich löschen?")) return;
     try {
@@ -503,9 +509,9 @@ function processPanoramaData(data) {
 
     const countStr = String(window.panoramenDaten.length).padStart(2, '0');
     const teleDataset = document.getElementById('telemetry-dataset');
-    if (teleDataset) teleDataset.innerText = `${countStr} STANDORTE`;
+    if (teleDataset) teleDataset.innerText = apiT('lbl_standorte_count', `${countStr} STANDORTE`, { n: countStr });
     const gpsDatasetCount = document.getElementById('gps-dataset-count');
-    if (gpsDatasetCount) gpsDatasetCount.innerText = `${countStr} STANDORTE`;
+    if (gpsDatasetCount) gpsDatasetCount.innerText = apiT('lbl_standorte_count', `${countStr} STANDORTE`, { n: countStr });
 
     if (typeof window.refreshGlobalPresetsCount === 'function') {
         void window.refreshGlobalPresetsCount();
@@ -519,6 +525,10 @@ function processPanoramaData(data) {
 window.refreshGlobalPresetsCount = async function() {
     const gpsPresetsEl = document.getElementById('gps-presets-count');
     if (!gpsPresetsEl) return;
+    if (typeof window._cachedGlobalPresetsTotal === 'number') {
+        const cStr = String(window._cachedGlobalPresetsTotal).padStart(2, '0');
+        gpsPresetsEl.innerText = apiT('lbl_presets_count', `${cStr} PRESETS`, { n: cStr });
+    }
     try {
         const sbUrl = getSupabaseUrl();
         const sbKey = getSupabaseKey();
@@ -532,7 +542,9 @@ window.refreshGlobalPresetsCount = async function() {
         if (!res.ok) return;
         const rows = await res.json();
         if (Array.isArray(rows)) {
-            gpsPresetsEl.innerText = `${String(rows.length).padStart(2, '0')} PRESETS`;
+            window._cachedGlobalPresetsTotal = rows.length;
+            const cStr = String(rows.length).padStart(2, '0');
+            gpsPresetsEl.innerText = apiT('lbl_presets_count', `${cStr} PRESETS`, { n: cStr });
         }
     } catch (_) {}
 };
@@ -571,7 +583,7 @@ window.loadPanoramas = async function() {
 window.ladePanoramenAusSheet = window.loadPanoramas;
 
 window.saveVinyl = async function() {
-    if (guardOfflineWrite("Speichern von Vinyls")) return;
+    if (guardOfflineWrite('action_save_vinyl', "Speichern von Vinyls")) return;
     if (!window.vinylArray || window.vinylArray.length === 0) {
         const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
         alert(t.alert_gen_vinyl_array_first || "Bitte generiere zuerst das Vinyl-Array!");
@@ -657,7 +669,7 @@ window.saveVinyl = async function() {
 window.loadVinylPresets = async function() {
     let container = document.getElementById(`vinyl-presets-list`);
     if(!container) return;
-    container.innerHTML = "<div style='font-size:11px; color:#888;'>Lade Vinyl Records...</div>";
+    container.innerHTML = `<div style='font-size:11px; color:#888;'>${escapeHTML(apiT('lbl_loading_vinyls', 'Lade Vinyl Records...'))}</div>`;
 
     try {
         const sbUrl = getSupabaseUrl();
@@ -685,7 +697,7 @@ window.loadVinylPresets = async function() {
         window.currentVinylPresets = vinylPresets;
 
         if (vinylPresets.length === 0) {
-            container.innerHTML = "<div style='font-size:11px; color:#888;'>Noch keine Vinyls vorhanden.</div>";
+            container.innerHTML = `<div style='font-size:11px; color:#888;'>${escapeHTML(apiT('lbl_no_vinyls', 'Noch keine Vinyls vorhanden.'))}</div>`;
             return;
         }
 
@@ -716,20 +728,20 @@ window.loadVinylPresets = async function() {
                 <div class="flex items-center gap-2 min-w-0 flex-1">
                     <input type="radio" name="vinyl_preset_rb" class="preset-cb shrink-0" value="${escapeHTML(p.preset_id)}" aria-label="${escapeHTML(p.preset_name || 'Vinyl Preset')}">
                     <div class="preset-info min-w-0">
-                        <strong class="truncate">${escapeHTML(p.preset_name || 'Ohne Namen')}${jodelBadge}</strong>
-                        <span class="truncate block">von ${escapeHTML(p.user_name || 'Unbekannt')}${timeStr}</span>
+                        <strong class="truncate">${escapeHTML(p.preset_name || apiT('lbl_unnamed', 'Ohne Namen'))}${jodelBadge}</strong>
+                        <span class="truncate block">${escapeHTML(apiT('lbl_by_user', `von ${p.user_name || apiT('lbl_unknown', 'Unbekannt')}`, { user: p.user_name || apiT('lbl_unknown', 'Unbekannt') }))}${timeStr}</span>
                     </div>
                 </div>
-                ${isOwner ? `<button type="button" onclick="deleteVinylPreset('${escapeHTML(p.preset_id)}')" class="del-btn shrink-0" title="Löschen">🗑️</button>` : ''}
+                ${isOwner ? `<button type="button" onclick="deleteVinylPreset('${escapeHTML(p.preset_id)}')" class="del-btn shrink-0" title="${escapeHTML(apiT('btn_delete_title', 'Löschen'))}">🗑️</button>` : ''}
             </div>`;
         });
         container.innerHTML = html;
     } catch(e) {
         console.error("loadVinylPresets error:", e);
         if (isBrowserOffline()) {
-            container.innerHTML = "<div style='font-size:11px; color:#888;'>Offline — Vinyls nicht gecached.</div>";
+            container.innerHTML = `<div style='font-size:11px; color:#888;'>${escapeHTML(apiT('lbl_offline_vinyls', 'Offline — Vinyls nicht gecached.'))}</div>`;
         } else {
-            container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>";
+            container.innerHTML = `<div style='font-size:11px; color:#FF4D4D;'>${escapeHTML(apiT('lbl_err_vinyls', 'Fehler beim Laden.'))}</div>`;
         }
     }
 };
@@ -851,10 +863,10 @@ window.loadVinyl = function() {
 };
 
 window.deleteVinylPreset = async function(presetId) {
-    if (guardOfflineWrite("Löschen von Vinyls")) return;
+    if (guardOfflineWrite('action_delete_vinyl', "Löschen von Vinyls")) return;
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
 
-    if(!confirm("Möchtest du dieses Vinyl wirklich löschen?")) return;
+    if(!confirm(apiT('confirm_delete_vinyl', "Möchtest du dieses Vinyl wirklich löschen?"))) return;
     try {
         const sbUrl = getSupabaseUrl();
         const sbKey = getSupabaseKey();

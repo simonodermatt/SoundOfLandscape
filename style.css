@@ -504,6 +504,10 @@ select {
     .vinyl-top-row .fader-box {
         height: 145px !important;
     }
+    .vinyl-side-params {
+        min-width: 0;
+        width: 100%;
+    }
 }
 
 #vinyl-controls .icon-btn {
@@ -538,7 +542,7 @@ select {
 }
 .leaflet-popup-content {
     margin: 12px;
-    width: 480px !important;
+    width: min(480px, calc(100vw - 48px)) !important;
 }
 
 .popup-content {
@@ -1195,6 +1199,31 @@ button.play-btn:hover {
     border: 1px solid #333333;
     padding: 16px;
     box-shadow: 4px 4px 0 #0e0e0e;
+    overflow-x: hidden;
+    max-width: 100%;
+}
+
+@media (max-width: 480px) {
+    #ui-menu {
+        gap: 4px;
+    }
+    #ui-menu select {
+        font-size: 9.5px;
+        padding: 3px 4px;
+        max-width: 68px;
+        text-overflow: ellipsis;
+    }
+    #langSelect {
+        max-width: 44px !important;
+    }
+    #btn-install-app {
+        padding: 0 6px;
+    }
+    .dropdown-box select {
+        padding: 0 18px 0 6px;
+        font-size: 10px;
+        text-overflow: ellipsis;
+    }
 }
 
 @media (max-width: 639px) {

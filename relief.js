@@ -337,7 +337,8 @@ window.confirmReliefLine = function() {
         })
         .catch(error => {
             console.error("Relief API Error:", error);
-            alert("Fehler bei der Relief-Abfrage: " + error.message);
+            const errPrefix = (typeof window.solT === 'function') ? window.solT('err_relief_query', 'Fehler bei der Relief-Abfrage: ') : 'Fehler bei der Relief-Abfrage: ';
+            alert(errPrefix + error.message);
             // Reset button text
             if (queryBtn) queryBtn.innerText = (t && t.btn_relief_query) ? t.btn_relief_query : "Relief abfragen";
             window.reliefState = 3;

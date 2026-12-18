@@ -522,7 +522,7 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
 window.playJodelPanoAudio = async function(panoId) {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     if (!window.ChimeraJodelBridge) {
-        alert("Chimera Vocal-Engine ist nicht geladen.");
+        alert(typeof window.solT === 'function' ? window.solT('err_chimera_not_loaded', "Chimera Vocal-Engine ist nicht geladen.") : "Chimera Vocal-Engine ist nicht geladen.");
         return;
     }
 
