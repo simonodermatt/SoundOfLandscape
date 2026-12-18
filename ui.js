@@ -15,131 +15,14 @@ const synthIcons = {
     gridLines: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M3 6h18M3 12h18M3 18h18"/></svg>`
 };
 
-// ui.js - Karte, Canvas, Vollbild-Modal und angepasste UI
+// ui.js - Karte, Canvas, App-Navigation, Profiles Rack, Vinyl & Panorama Synth Host
 
-// CSS für das Modal, skalierte Bilder und 50% größere Drehknöpfe
-const modalStyle = document.createElement('style');
-modalStyle.innerHTML = `
-.pano-modal-overlay {
-    position: fixed;
-    top: 0; left: 0;
-    width: 100vw; height: 100vh;
-    background: rgba(0, 0, 0, 0.85);
-    z-index: 10000;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 15px;
-    box-sizing: border-box;
+function escapeUiHtml(str) {
+    if (typeof str !== 'string') return '';
+    return str.replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[tag]));
 }
-.pano-modal-content {
-    background: #1e1e1e;
-    color: #fff;
-    width: fit-content;
-    max-width: 96vw;
-    max-height: 96vh;
-    border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
-    padding: 25px 20px 20px 20px;
-    box-sizing: border-box;
-    overflow: hidden;
-}
-.pano-modal-close {
-    position: absolute;
-    top: 15px;
-    right: 20px;
-    background: #ff4d4d;
-    color: white;
-    border: none;
-    border-radius: 50%;
-    width: 42px;
-    height: 42px;
-    font-size: 22px;
-    font-weight: bold;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 20;
-}
-#pano-modal-body-container {
-    overflow-y: auto;
-    flex: 1;
-    padding-right: 5px;
-}
-
-/* Bild-Container mit exakter Ausrichtung für Canvas & Bild */
-.bild-container {
-    position: relative;
-    cursor: pointer;
-    width: 100%;
-    background: #111;
-    border-radius: 8px;
-    overflow: hidden;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    max-height: 300px;
-    border: 1px solid #333;
-}
-.popup-img {
-    width: 100%;
-    height: auto;
-    max-height: 300px;
-    object-fit: contain;
-    display: block;
-}
-.punktOverlay {
-    position: absolute;
-    top: 0; left: 0;
-    width: 100%; height: 100%;
-    object-fit: contain;
-    pointer-events: none;
-}
-
-/* Dropdowns & Buttons */
-.dropdown-row {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin: 12px 0;
-}
-.dropdown-box {
-    flex: 1;
-    min-width: 140px;
-    display: flex;
-    flex-direction: column;
-}
-.dropdown-box label {
-    font-size: 13px;
-    color: #bbb;
-    margin-bottom: 4px;
-}
-.dropdown-box select {
-    padding: 8px;
-    background: #333;
-    color: #fff;
-    border: 1px solid #555;
-    border-radius: 6px;
-    font-size: 15px;
-}
-.presets-section {
-    background: #252525;
-    padding: 12px;
-    border-radius: 8px;
-    margin-top: 15px;
-    border: 1px solid #333;
-}
-.preset-list-container {
-    max-height: 160px;
-    overflow-y: auto;
-    margin-top: 8px;
-}
-`;
-document.head.appendChild(modalStyle);
 
 const map = L.map('map').setView([46.8182, 8.2275], 8);
 window.map = map;
@@ -148,92 +31,200 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:
 window.markerClusterGroup = L.markerClusterGroup({ maxClusterRadius: 40, spiderfyOnMaxZoom: true });
 map.addLayer(window.markerClusterGroup);
 
+window.updateCoordTelemetry = function(lat, lng) {
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return;
+    const latStr = `${Math.abs(nLat).toFixed(4)}° ${nLat >= 0 ? 'N' : 'S'}`;
+    const lngStr = `${Math.abs(nLng).toFixed(4)}° ${nLng >= 0 ? 'E' : 'W'}`;
+    const headerCoords = document.getElementById('telemetry-coords');
+    if (headerCoords) headerCoords.innerText = `${latStr}, ${lngStr}`;
+    const gpsCoords = document.getElementById('gps-telemetry-coords');
+    if (gpsCoords) gpsCoords.innerText = `LAT: ${latStr} // LON: ${lngStr}`;
+};
+
+map.on('moveend zoomend', function() {
+    const c = map.getCenter();
+    if (c) window.updateCoordTelemetry(c.lat, c.lng);
+});
+
 window.wechsleAnsicht = function(ansicht) {
     if (ansicht === 'schweiz') map.flyTo([46.8182, 8.2275], 8);
     else if (ansicht === 'europa') map.flyTo([51.0, 10.0], 4);
     else if (ansicht === 'welt') map.flyTo([20.0, 0.0], 2);
 };
 
+// --- APP NAVIGATION & MODALS ---
+window.currentAppTab = 'gps';
+window._lastNonSynthTab = 'gps';
+window.getActiveAppTab = function() {
+    return window.currentAppTab;
+};
+
+window.switchAppTab = function(tabName) {
+    const valid = ['gps', 'profiles', 'rec', 'synth'];
+    const target = valid.includes(tabName) ? tabName : 'gps';
+    window.currentAppTab = target;
+    if (target !== 'synth') {
+        window._lastNonSynthTab = target;
+    }
+
+    document.querySelectorAll('[data-tab-view]').forEach(view => {
+        const isMatch = view.getAttribute('data-tab-view') === target;
+        view.classList.toggle('hidden', !isMatch);
+        if (isMatch) {
+            view.removeAttribute('hidden');
+        } else {
+            view.setAttribute('hidden', 'hidden');
+        }
+    });
+
+    document.querySelectorAll('[data-tab-target]').forEach(btn => {
+        if (btn.getAttribute('data-tab-target') === target) {
+            btn.classList.add('is-active');
+        } else {
+            btn.classList.remove('is-active');
+        }
+    });
+
+    if (target === 'gps' && window.map && typeof window.map.invalidateSize === 'function') {
+        setTimeout(() => { window.map.invalidateSize(); }, 60);
+    }
+    if (target === 'rec') {
+        setTimeout(() => {
+            if (typeof window.drawVinylCanvas === 'function') window.drawVinylCanvas();
+            if (typeof window.setupVinylFaderObserver === 'function') window.setupVinylFaderObserver();
+            if (typeof window.loadVinylPresets === 'function' && !window._vinylPresetsLoadedOnce) {
+                window._vinylPresetsLoadedOnce = true;
+                window.loadVinylPresets();
+            }
+        }, 40);
+    }
+    if (target === 'profiles' && typeof window.renderProfilesRack === 'function') {
+        window.renderProfilesRack();
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+};
+
+window.openInfoModal = function() {
+    const m = document.getElementById('modal-projekt-info');
+    if (m) m.style.display = 'flex';
+};
+
+window.closeInfoModal = function() {
+    const m = document.getElementById('modal-projekt-info');
+    if (m) m.style.display = 'none';
+};
+
+window.openContactModal = function() {
+    const m = document.getElementById('modal-kontakt');
+    if (m) m.style.display = 'flex';
+};
+
+window.closeContactModal = function() {
+    const m = document.getElementById('modal-kontakt');
+    if (m) m.style.display = 'none';
+};
+
 window.changeLanguage = function(lang) {
     window.currentLang = lang;
-    if(typeof text === "undefined") return;
-    
-    document.getElementById('lbl-sprache').innerText = text[lang].sprache;
-    document.getElementById('lbl-view').innerText = text[lang].ausschnitt;
-    document.getElementById('opt-ch').innerText = text[lang].schweiz;
-    document.getElementById('opt-eu').innerText = text[lang].europa;
-    document.getElementById('opt-world').innerText = text[lang].welt;
-    
-    let btnVinylMode = document.getElementById('btn-vinyl-mode');
-    if (btnVinylMode) btnVinylMode.innerText = text[lang].vinyl_mode || "Vinyl";
+    if (typeof text === "undefined" || !text[lang]) return;
 
-    let btnReliefMode = document.getElementById('btn-relief-mode');
-    if (btnReliefMode) btnReliefMode.innerText = text[lang].relief_mode || "🏔️ Relief scannen";
+    const lblSprache = document.getElementById('lbl-sprache');
+    if (lblSprache && text[lang].sprache) lblSprache.innerText = text[lang].sprache;
 
-    let reliefBannerText = document.getElementById('relief-guidance-text');
+    const lblView = document.getElementById('lbl-view');
+    if (lblView && text[lang].ausschnitt) lblView.innerText = text[lang].ausschnitt;
+
+    const optCh = document.getElementById('opt-ch');
+    if (optCh && text[lang].schweiz) optCh.innerText = text[lang].schweiz;
+
+    const optEu = document.getElementById('opt-eu');
+    if (optEu && text[lang].europa) optEu.innerText = text[lang].europa;
+
+    const optWorld = document.getElementById('opt-world');
+    if (optWorld && text[lang].welt) optWorld.innerText = text[lang].welt;
+
+    const btnVinylMode = document.getElementById('btn-vinyl-mode');
+    if (btnVinylMode) btnVinylMode.innerText = text[lang].vinyl_mode || "VINYL";
+
+    const btnReliefScan = document.getElementById('btn-relief-scan');
+    if (btnReliefScan && text[lang].btn_relief_scan) {
+        const labelSpan = btnReliefScan.querySelector('.btn-label');
+        if (labelSpan) labelSpan.innerText = text[lang].btn_relief_scan;
+    }
+
+    const reliefBannerText = document.getElementById('relief-guidance-text');
     if (reliefBannerText) {
         reliefBannerText.innerText = text[lang].relief_guidance || "Klicke auf der Karte auf deinen Startpunkt und wähle danach das Ziel.";
     } else {
-        let reliefBanner = document.getElementById('relief-guidance-banner');
+        const reliefBanner = document.getElementById('relief-guidance-banner');
         if (reliefBanner) reliefBanner.innerText = text[lang].relief_guidance || "Klicke auf der Karte auf deinen Startpunkt und wähle danach das Ziel.";
     }
 
-    let btnGen = document.getElementById('btn-vinyl-generate');
+    const btnGen = document.getElementById('btn-vinyl-generate');
     if (btnGen) btnGen.title = text[lang].vinyl_generate || "Generate";
-    let btnPlay = document.getElementById('btn-vinyl-play');
+    const btnPlay = document.getElementById('btn-vinyl-play');
     if (btnPlay) btnPlay.title = text[lang].vinyl_play || "Play";
-    let btnSave = document.getElementById('btn-vinyl-save');
+    const btnSave = document.getElementById('btn-vinyl-save');
     if (btnSave) btnSave.title = text[lang].vinyl_save || "Save";
-    let btnLoad = document.getElementById('btn-vinyl-load');
+    const btnLoad = document.getElementById('btn-vinyl-load');
     if (btnLoad) btnLoad.title = text[lang].vinyl_load || "Load";
-    let lblMutation = document.getElementById('lbl_mutation');
+    const lblMutation = document.getElementById('lbl_mutation');
     if (lblMutation) lblMutation.innerText = (text[lang].vinyl_mutation || "Mutation") + ": ";
-    let btnJodelGenVinyl = document.getElementById('btn-ai-compose');
+    const btnJodelGenVinyl = document.getElementById('btn-jodel-compose');
     if (btnJodelGenVinyl) btnJodelGenVinyl.title = text[lang].hint_jodel_gen || "Schritt 1: Jodel-Sequenz berechnen";
-    let btnJodelPlayVinyl = document.getElementById('btn-ai-play');
+    const btnJodelPlayVinyl = document.getElementById('btn-jodel-play');
     if (btnJodelPlayVinyl) btnJodelPlayVinyl.title = text[lang].hint_jodel_play || "Schritt 2: Jodel-Stimme abspielen";
-    let lblVinylVoice = document.getElementById('lbl_vinyl_voice_text');
+    const lblVinylVoice = document.getElementById('lbl_vinyl_voice_text');
     if (lblVinylVoice) lblVinylVoice.innerText = text[lang].jodel_voice_label || "Stimme (M↔F)";
-    let lblVinylJump = document.getElementById('lbl_vinyl_jump_text');
+    const lblVinylJump = document.getElementById('lbl_vinyl_jump_text');
     if (lblVinylJump) lblVinylJump.innerText = text[lang].jodel_jump_label || "Jodelsprung";
-    // Update Vinyl Dropdowns
-    let selVinylOctaves = document.getElementById('sel_vinyl_octaves');
+
+    const selVinylOctaves = document.getElementById('sel_vinyl_octaves');
     if (selVinylOctaves) {
         for (let i = 0; i < selVinylOctaves.options.length; i++) {
-            let opt = selVinylOctaves.options[i];
-            let key = 'oktave_' + opt.value;
+            const opt = selVinylOctaves.options[i];
+            const key = 'oktave_' + opt.value;
             if (text[lang][key]) opt.text = text[lang][key];
         }
     }
 
-    let selVinylScale = document.getElementById('sel_vinyl_scale');
+    const selVinylScale = document.getElementById('sel_vinyl_scale');
     if (selVinylScale) {
         for (let i = 0; i < selVinylScale.options.length; i++) {
-            let opt = selVinylScale.options[i];
-            let key = 'scale_' + opt.value;
+            const opt = selVinylScale.options[i];
+            const key = 'scale_' + opt.value;
             if (text[lang][key]) opt.text = text[lang][key];
         }
     }
 
-    let selVinylWave = document.getElementById('sel_vinyl_wave');
+    const selVinylWave = document.getElementById('sel_vinyl_wave');
     if (selVinylWave) {
         for (let i = 0; i < selVinylWave.options.length; i++) {
-            let opt = selVinylWave.options[i];
-            let key = 'wave_' + opt.value;
+            const opt = selVinylWave.options[i];
+            const key = 'wave_' + opt.value;
             if (text[lang][key]) opt.text = text[lang][key];
         }
     }
 
-
-    let activeModal = document.getElementById('active-pano-modal');
-    if (activeModal && window.currentOpenPano) {
-        document.getElementById('pano-modal-body-container').innerHTML = window.getPopupHTML(window.currentOpenPano);
+    const synthHost = document.getElementById('pano-synth-host');
+    if (synthHost && window.currentOpenPano) {
+        const openId = window.currentOpenPano.id;
+        if (window.panoAnatomyControllers && window.panoAnatomyControllers[openId]) {
+            try { window.panoAnatomyControllers[openId].destroy(); } catch (_) {}
+            delete window.panoAnatomyControllers[openId];
+        }
+        synthHost.innerHTML = window.getPopupHTML(window.currentOpenPano);
         setTimeout(() => {
-            document.querySelectorAll('.te-fader').forEach(input => { input.dispatchEvent(new Event('input')); });
-            window.drawLines(window.currentOpenPano.id);
-            window.loadPresets(window.currentOpenPano.id); 
+            synthHost.querySelectorAll('.te-fader').forEach(input => { input.dispatchEvent(new Event('input')); });
+            window.drawLines(openId);
+            window.loadPresets(openId);
         }, 50);
     }
+
+    if (typeof window.renderHomeCarousel === 'function') window.renderHomeCarousel();
+    if (typeof window.renderProfilesRack === 'function') window.renderProfilesRack();
 };
 
 window.openLightbox = function(url) {
@@ -250,6 +241,10 @@ window.openMapOverlay = function(panoId, url) {
         // Clone the container to show it full map size
         const cloned = origContainer.cloneNode(true);
         cloned.id = `bild-container-${panoId}-fullscreen`;
+        // Ensure no duplicate IDs inside cloned tree
+        cloned.querySelectorAll('[id]').forEach(el => {
+            el.id = `${el.id}-fullscreen`;
+        });
         // Ensure click doesn't re-trigger
         cloned.onclick = null;
         cloned.style.cursor = 'default';
@@ -262,7 +257,7 @@ window.openMapOverlay = function(panoId, url) {
         // Redraw canvas in full resolution
         setTimeout(() => {
             // Re-draw onto the cloned canvas by faking a drawLines call
-            const clonedCanvas = cloned.querySelector('canvas');
+            const clonedCanvas = cloned.querySelector(`#canvas_${panoId}-fullscreen`) || cloned.querySelector('canvas');
             if (clonedCanvas) {
                 clonedCanvas.id = `canvas_${panoId}_fullscreen`;
                 // Briefly override the id reference in drawLines to draw to fullscreen canvas
@@ -367,9 +362,7 @@ window.openMapOverlay = function(panoId, url) {
             }
         }, 50);
 
-        // Hide modal
-        let modal = document.getElementById('active-pano-modal');
-        if (modal) modal.style.display = 'none';
+        // #map-overlay-fullscreen is fixed at <body> root (z-index: 2000), no tab switch needed
     }
 };
 
@@ -377,12 +370,8 @@ window.closeMapOverlay = function() {
     const overlay = document.getElementById('map-overlay-fullscreen');
     const content = document.getElementById('map-overlay-content');
 
-    overlay.style.display = 'none';
-    content.innerHTML = '';
-
-    // Show modal again
-    let modal = document.getElementById('active-pano-modal');
-    if (modal) modal.style.display = 'flex';
+    if (overlay) overlay.style.display = 'none';
+    if (content) content.innerHTML = '';
 };
 
 window.toggleViewMode = function(panoId, isRaster) {
@@ -403,149 +392,165 @@ window.toggleViewMode = function(panoId, isRaster) {
 
 
 window.drawLines = function(panoId) {
-    if (window.panoDataCache && window.panoDataCache[panoId] && window.panoDataCache[panoId].is_relief) {
-        let rawData = window.panoDataCache[panoId].kurve_y_array;
-        let dataArray = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+    const daten = window.panoDataCache ? window.panoDataCache[panoId] : null;
+    if (!daten) return;
 
-        let canvas = document.getElementById('canvas_' + panoId);
-        if (!canvas) return;
-        let ctx = canvas.getContext('2d');
-
-        // Ensure canvas dimensions match its container
-        let container = document.getElementById('relief-display');
-        if (container) {
-            canvas.width = container.clientWidth;
-            canvas.height = container.clientHeight;
-        }
-
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.beginPath();
-        ctx.strokeStyle = '#00BFFF'; // Synth-blue
-        ctx.lineWidth = 2;
-        ctx.shadowColor = '#00BFFF';
-        ctx.shadowBlur = 10;
-
-        if (dataArray && dataArray.length > 0) {
-            let stepX = canvas.width / dataArray.length;
-            ctx.moveTo(0, dataArray[0].y);
-            for (let i = 1; i < dataArray.length; i++) {
-                ctx.lineTo(i * stepX, dataArray[i].y);
-            }
-            ctx.stroke();
-        }
-
-        // We still need to call the audio logic to analyze peaks and valleys
-        if (window.analyzeKurve) {
-             window.analyzeKurve(dataArray, window.activeSynth);
-        }
-
-        return; // Skip normal drawing
-    }
-
-    const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
-
-    const daten = window.panoDataCache[panoId];
-    if(!daten) return; 
-    
-    const s = window.activeSynth[panoId];
-    const topGipfel = window.findePunkte(daten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
-    const tiefeTaeler = window.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal');
-
+    const s = (window.activeSynth && window.activeSynth[panoId]) || {};
     const canvas = document.getElementById(`canvas_${panoId}`);
-    if (canvas) {
-        const ctx = canvas.getContext('2d');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const isRelief = Boolean(daten.is_relief);
+
+    let kurve = null;
+    let srcHeight = daten.bild_hoehe || 1200;
+
+    if (isRelief) {
+        let rawData = daten.kurve_y_array;
+        let dataArray = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+        if (!Array.isArray(dataArray) || dataArray.length === 0) return;
+
+        kurve = dataArray.map(pt => (typeof pt === 'number'
+            ? pt
+            : ((pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) ? Number(pt.y) : Number((pt && pt.rawY) || 0))));
+        srcHeight = 400;
+
+        const reliefContainer = document.getElementById('relief-display');
+        canvas.width = (reliefContainer && reliefContainer.clientWidth) || 800;
+        canvas.height = (reliefContainer && reliefContainer.clientHeight) || 220;
+    } else {
+        if (!Array.isArray(daten.kurve_y) || daten.kurve_y.length === 0) return;
+        kurve = daten.kurve_y;
         const imgEl = document.getElementById(`popup-img-${panoId}`);
         const naturalW = imgEl ? (imgEl.naturalWidth || imgEl.width) : 0;
         const naturalH = imgEl ? (imgEl.naturalHeight || imgEl.height) : 0;
-        // Exakte Original-Dimensionen des Bildes für das Canvas setzen
-        canvas.width = daten.bild_breite || naturalW || 2500; 
+        canvas.width = daten.bild_breite || naturalW || 2500;
         canvas.height = daten.bild_hoehe || naturalH || 1200;
-        ctx.clearRect(0, 0, canvas.width, canvas.height); 
-        ctx.lineWidth = Math.max(4, Math.round(canvas.width / 600)); // Dynamische Linienstärke
-        
-        const container = document.getElementById(`bild-container-${panoId}`);
-        const isRaster = container && container.classList.contains('raster-mode');
+        srcHeight = canvas.height;
+    }
 
-        // 1. Rote Horizontlinie (Relief-Kurve) zeichnen
-        if (daten.kurve_y && daten.kurve_y.length > 0) {
-            const stepX = (daten.kurve_y.length === canvas.width) ? 1 : (canvas.width / (daten.kurve_y.length - 1 || 1));
-            ctx.beginPath();
-            ctx.moveTo(0, daten.kurve_y[0]);
-            for(let i = 1; i < daten.kurve_y.length; i++) {
-                ctx.lineTo(i * stepX, daten.kurve_y[i]);
-            }
-            if (isRaster) {
-                ctx.strokeStyle = '#1a1a1a';
-                ctx.lineWidth = Math.max(3, Math.round(canvas.width / 600));
-                ctx.shadowColor = 'transparent';
-                ctx.shadowBlur = 0;
-            } else {
-                ctx.strokeStyle = '#FF0033'; // Signalrote Horizontlinie wie im Admin-Scanner
-                ctx.lineWidth = Math.max(3, Math.round(canvas.width / 600));
-                ctx.lineCap = 'round';
-                ctx.lineJoin = 'round';
-                ctx.shadowColor = 'rgba(255, 0, 51, 0.6)';
-                ctx.shadowBlur = 6;
-            }
-            ctx.stroke();
+    const yScale = (srcHeight > 0 && canvas.height !== srcHeight) ? (canvas.height / srcHeight) : 1;
+    const scaledKurve = (yScale === 1) ? kurve : kurve.map(y => y * yScale);
+    const stepX = (scaledKurve.length === canvas.width) ? 1 : (canvas.width / (scaledKurve.length - 1 || 1));
+
+    const topGipfel = window.findePunkte(scaledKurve, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
+    const tiefeTaeler = window.findePunkte(scaledKurve, s.valleys, s.spacing, s.sensibilitaet, 'tal');
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.lineWidth = isRelief ? 2 : Math.max(4, Math.round(canvas.width / 600));
+
+    const container = document.getElementById(`bild-container-${panoId}`);
+    const isRaster = !isRelief && container && container.classList.contains('raster-mode');
+
+    // 1. Horizontlinie (Relief-Kurve) zeichnen
+    if (scaledKurve.length > 0) {
+        ctx.beginPath();
+        ctx.moveTo(0, scaledKurve[0]);
+        for (let i = 1; i < scaledKurve.length; i++) {
+            ctx.lineTo(i * stepX, scaledKurve[i]);
+        }
+        if (isRelief) {
+            ctx.strokeStyle = '#00BFFF';
+            ctx.lineWidth = 2;
+            ctx.shadowColor = '#00BFFF';
+            ctx.shadowBlur = 10;
+        } else if (isRaster) {
+            ctx.strokeStyle = '#1a1a1a';
+            ctx.lineWidth = Math.max(3, Math.round(canvas.width / 600));
             ctx.shadowColor = 'transparent';
             ctx.shadowBlur = 0;
+        } else {
+            ctx.strokeStyle = '#FF0033';
+            ctx.lineWidth = Math.max(3, Math.round(canvas.width / 600));
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = 'rgba(255, 0, 51, 0.6)';
+            ctx.shadowBlur = 6;
+        }
+        ctx.stroke();
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+    }
+
+    // 2. Gipfel-Linien & Marker
+    ctx.lineWidth = isRelief ? 2 : Math.max(3, Math.round(canvas.width / 600));
+    ctx.strokeStyle = 'rgba(255, 215, 0, 0.9)';
+    if (isRaster || isRelief) {
+        ctx.fillStyle = 'rgba(255, 215, 0, 0.9)';
+    }
+    topGipfel.forEach(p => {
+        const px = p.x * stepX;
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, canvas.height);
+        ctx.stroke();
+        if (isRaster || isRelief) {
+            ctx.beginPath();
+            ctx.arc(px, p.y, isRelief ? 4 : ctx.lineWidth * 2, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+    });
+
+    // 3. Tal-Linien & Marker
+    ctx.strokeStyle = 'rgba(0, 191, 255, 0.9)';
+    if (isRaster || isRelief) {
+        ctx.fillStyle = 'rgba(0, 191, 255, 0.9)';
+    }
+    tiefeTaeler.forEach(p => {
+        const px = p.x * stepX;
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, canvas.height);
+        ctx.stroke();
+        if (isRaster || isRelief) {
+            ctx.beginPath();
+            ctx.arc(px, p.y, isRelief ? 4 : ctx.lineWidth * 2, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+    });
+
+    // 4. Raster-Linien & Schnittpunkte
+    if (s.gridLines && s.gridLines > 0) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.lineWidth = 1;
+        for (let i = 1; i <= s.gridLines; i++) {
+            let lineY = (i / (s.gridLines + 1)) * canvas.height;
+            ctx.beginPath();
+            ctx.moveTo(0, lineY);
+            ctx.lineTo(canvas.width, lineY);
+            ctx.stroke();
         }
 
-        ctx.strokeStyle = 'rgba(255, 215, 0, 0.9)';
-        if (isRaster) {
-            ctx.fillStyle = 'rgba(255, 215, 0, 0.9)';
-        }
-        topGipfel.forEach(p => { 
-            ctx.beginPath(); 
-            ctx.moveTo(p.x, 0); 
-            ctx.lineTo(p.x, canvas.height); 
-            ctx.stroke(); 
-            if (isRaster) {
+        if (window.findeSchnittpunkte) {
+            const schnittpunkte = window.findeSchnittpunkte(scaledKurve, s.gridLines, canvas.height);
+            ctx.fillStyle = 'rgba(255, 20, 147, 0.9)';
+            schnittpunkte.forEach(p => {
                 ctx.beginPath();
-                ctx.arc(p.x, p.y, ctx.lineWidth * 2, 0, 2 * Math.PI);
+                ctx.arc(p.x * stepX, p.y, isRelief ? 3 : 3, 0, 2 * Math.PI);
                 ctx.fill();
-            }
-        });
-        
-        ctx.strokeStyle = 'rgba(0, 191, 255, 0.9)';
-        if (isRaster) {
-            ctx.fillStyle = 'rgba(0, 191, 255, 0.9)';
+            });
         }
-        tiefeTaeler.forEach(p => { 
-            ctx.beginPath(); 
-            ctx.moveTo(p.x, 0); 
-            ctx.lineTo(p.x, canvas.height); 
-            ctx.stroke(); 
-            if (isRaster) {
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, ctx.lineWidth * 2, 0, 2 * Math.PI);
-                ctx.fill();
-            }
-        });
+    }
+};
 
-        if (s.gridLines && s.gridLines > 0) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-            ctx.lineWidth = 1;
-            for (let i = 1; i <= s.gridLines; i++) {
-                let lineY = (i / (s.gridLines + 1)) * canvas.height;
-                ctx.beginPath();
-                ctx.moveTo(0, lineY);
-                ctx.lineTo(canvas.width, lineY);
-                ctx.stroke();
-            }
-
-            if (window.findeSchnittpunkte) {
-                const schnittpunkte = window.findeSchnittpunkte(daten.kurve_y, s.gridLines, canvas.height);
-                ctx.fillStyle = 'rgba(255, 20, 147, 0.9)'; // Neon-Pink
-                schnittpunkte.forEach(p => {
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, 3, 0, 2 * Math.PI);
-                    ctx.fill();
-                });
-            }
-        }
-
+window.invalidatePanoJodelSequence = function(panoId) {
+    if (window.panoJodelSequences && window.panoJodelSequences[panoId]) {
+        window.panoJodelSequences[panoId] = null;
+    }
+    if (window.ChimeraJodelBridge && typeof window.ChimeraJodelBridge.cancelHqRender === 'function') {
+        try { window.ChimeraJodelBridge.cancelHqRender(); } catch (_) {}
+    }
+    const jodelBtn = document.getElementById(`btn-jodel-compose-${panoId}`);
+    if (jodelBtn) {
+        jodelBtn.style.background = '';
+        jodelBtn.style.color = '';
+    }
+    const hqBtn = document.getElementById(`btn-hq-wasm-${panoId}`);
+    if (hqBtn) {
+        hqBtn.style.background = '#1a1c20';
+        hqBtn.style.color = '#e5e0d8';
+        hqBtn.style.borderColor = '#444';
+        hqBtn.innerText = 'HQ WASM';
+        hqBtn.disabled = false;
     }
 };
 
@@ -559,14 +564,7 @@ window.buildKnob = function(panoId, key, label, min, max, step, isInt, displayMu
         ${key === 'volume' ? "if (typeof window.syncMasterGain === 'function') window.syncMasterGain(parseFloat(this.value));" : ''}
         let dVal = ${key === 'mutation' ? 'parseFloat(this.value).toFixed(1)' : (displayMult ? 'Math.round(this.value * '+displayMult+')' : 'this.value')};
         let tooltip = document.getElementById('tt_val_${key}_${panoId}'); if(tooltip) { tooltip.innerText = dVal; }
-        if (window.panoAiSequences && window.panoAiSequences['${panoId}']) {
-            window.panoAiSequences['${panoId}'] = null;
-            let aiBtn = document.getElementById('btn-ai-compose-${panoId}');
-            if (aiBtn) {
-                aiBtn.style.background = '';
-                aiBtn.style.color = '';
-            }
-        }
+        if (window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${panoId}');
         ${triggerDraw}
     `.replace(/\n/g, '').replace(/\s+/g, ' ');
     
@@ -579,35 +577,70 @@ window.buildKnob = function(panoId, key, label, min, max, step, isInt, displayMu
             ${icon}
         </div>
         <div class="fader-container">
-            <input type="range" id="range_${key}_${panoId}" class="te-fader" min="${min}" max="${max}" step="${step}" value="${val}" oninput="${jsAction}">
+            <input type="range" id="range_${key}_${panoId}" class="te-fader" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${escapeUiHtml(String(label))}" oninput="${jsAction}">
         </div>
     </div>`;
 };
 
 window.openPanoModal = async function(pano) {
+    if (!pano) return;
     window.currentOpenPano = pano;
-    let existing = document.getElementById('active-pano-modal');
-    if (existing) existing.remove();
+    window.selectedProfilePanoId = pano.id;
 
-    const overlay = document.createElement('div');
-    overlay.id = 'active-pano-modal';
-    overlay.className = 'pano-modal-overlay';
+    if (!window.activeSynth) window.activeSynth = {};
+    if (!window.activeSynth[pano.id]) {
+        const intOr = (v, fb) => (v !== undefined && v !== null && v !== '' && !Number.isNaN(parseInt(v, 10))) ? parseInt(v, 10) : fb;
+        const floatOr = (v, fb) => (v !== undefined && v !== null && v !== '' && Number.isFinite(parseFloat(v))) ? parseFloat(v) : fb;
+        window.activeSynth[pano.id] = {
+            peaks: intOr(pano.peaks, 4),
+            valleys: intOr(pano.valleys, 2),
+            spacing: intOr(pano.spacing, 35),
+            sensibilitaet: intOr(pano.sensibilitaet ?? pano.sensibility, 0),
+            gridLines: intOr(pano.gridLines ?? pano.grid_lines, 5),
+            mode: pano.mode || 'chord',
+            scale: pano.scale || 'lydian',
+            oktaven: intOr(pano.oktaven ?? pano.octaves, 3),
+            range: intOr(pano.range, 100),
+            wave: pano.wave || 'darkpad',
+            volume: floatOr(pano.volume, 0.2),
+            duration: floatOr(pano.duration, 5.0),
+            attack: floatOr(pano.attack, 1.0),
+            release: floatOr(pano.release, 2.0),
+            echo: floatOr(pano.echo, 0.3),
+            mutation: floatOr(pano.mutation, 1.0)
+        };
+    }
 
-    overlay.innerHTML = `
-        <div class="pano-modal-content">
-            <button class="pano-modal-close" onclick="closePanoModal()">✕</button>
-            <div id="pano-modal-body-container">
-                ${window.getPopupHTML(pano)}
-            </div>
-        </div>
-    `;
+    const host = document.getElementById('pano-synth-host');
+    const emptyState = document.getElementById('synth-empty-state');
+    if (emptyState) {
+        emptyState.setAttribute('hidden', 'hidden');
+        emptyState.style.display = 'none';
+    }
+    if (host) {
+        host.innerHTML = window.getPopupHTML(pano);
+    }
 
-    document.body.appendChild(overlay);
+    if (typeof window.switchAppTab === 'function') {
+        window.switchAppTab('synth');
+    }
+
+    if (typeof window.parsePanoCoords === 'function' && typeof window.updateCoordTelemetry === 'function') {
+        const [lat, lng] = window.parsePanoCoords(pano);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            window.updateCoordTelemetry(lat, lng);
+        }
+    }
+    if (typeof window.updateProfilesHero === 'function') {
+        window.updateProfilesHero(pano);
+    }
 
     setTimeout(async () => {
-        document.querySelectorAll('.te-fader').forEach(input => { input.dispatchEvent(new Event('input')); });
+        if (host) {
+            host.querySelectorAll('.te-fader').forEach(input => { input.dispatchEvent(new Event('input')); });
+        }
 
-        if(!window.panoDataCache[pano.id]) {
+        if (!window.panoDataCache[pano.id]) {
             try {
                 const rawArray = pano.arrayUrl || pano.array_url;
                 if (typeof rawArray === 'string' && (rawArray.trim().startsWith('{') || rawArray.trim().startsWith('['))) {
@@ -615,10 +648,10 @@ window.openPanoModal = async function(pano) {
                 } else if (typeof rawArray === 'object' && rawArray !== null) {
                     window.panoDataCache[pano.id] = rawArray;
                 } else if (rawArray) {
-                    let r = await fetch(rawArray);
+                    const r = await fetch(rawArray);
                     window.panoDataCache[pano.id] = await r.json();
                 }
-            } catch(e) { console.error(e); }
+            } catch (e) { console.error(e); }
         }
         window.drawLines(pano.id);
         window.loadPresets(pano.id);
@@ -626,7 +659,7 @@ window.openPanoModal = async function(pano) {
         const popupImg = document.getElementById(`popup-img-${pano.id}`);
         if (popupImg && !popupImg.complete) {
             popupImg.onload = () => window.drawLines(pano.id);
-        } 
+        }
     }, 50);
 };
 
@@ -634,9 +667,21 @@ window.closePanoModal = function() {
     if (typeof window.stopAllAudio === 'function') {
         window.stopAllAudio();
     }
+    if (typeof window.stopAllAnatomyViews === 'function') {
+        window.stopAllAnatomyViews();
+    }
     window.currentOpenPano = null;
-    let existing = document.getElementById('active-pano-modal');
-    if (existing) existing.remove();
+    const host = document.getElementById('pano-synth-host');
+    if (host) host.innerHTML = '';
+    const emptyState = document.getElementById('synth-empty-state');
+    if (emptyState) {
+        emptyState.removeAttribute('hidden');
+        emptyState.style.display = '';
+    }
+    if (window.currentAppTab === 'synth' && typeof window.switchAppTab === 'function') {
+        const backTab = (window._lastNonSynthTab && window._lastNonSynthTab !== 'synth') ? window._lastNonSynthTab : 'gps';
+        window.switchAppTab(backTab);
+    }
 };
 
 window.panoAnatomyControllers = window.panoAnatomyControllers || {};
@@ -671,7 +716,7 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
         : (window.currentOpenPano ? window.currentOpenPano.id : null);
     const s = pid && window.activeSynth ? window.activeSynth[pid] : null;
     if (pid && s && s.mode === 'chord') {
-        const seq = window.panoAiSequences ? window.panoAiSequences[pid] : null;
+        const seq = window.panoJodelSequences ? window.panoJodelSequences[pid] : null;
         if (seq && seq.mode === 'chord' && Array.isArray(seq.chordVoices) && seq.chordVoices.length > 1) {
             return {
                 telemetry: null,
@@ -698,9 +743,11 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
             } catch (_) {}
         }
         if (Array.isArray(kurve) && kurve.length > 0 && typeof window.findePunkte === 'function') {
-            const peaks = window.findePunkte(kurve, parseInt(s.peaks, 10) || 4, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'gipfel')
+            const pCount = (s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4;
+            const vCount = (s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2;
+            const peaks = window.findePunkte(kurve, pCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'gipfel')
                 .map(p => ({ ...p, kind: 'peak' }));
-            const valleys = window.findePunkte(kurve, parseInt(s.valleys, 10) || 2, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'tal')
+            const valleys = window.findePunkte(kurve, vCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'tal')
                 .map(p => ({ ...p, kind: 'valley' }));
             const all = peaks.concat(valleys).sort((a, b) => a.x - b.x).slice(0, 6);
             if (all.length > 1) {
@@ -730,16 +777,58 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
         }
     }
 
+    const rawTele = typeof window.ChimeraJodelBridge.getRawTelemetry === 'function'
+        ? window.ChimeraJodelBridge.getRawTelemetry()
+        : null;
+    const stepMeta = typeof window.ChimeraJodelBridge.getCurrentStepMeta === 'function'
+        ? window.ChimeraJodelBridge.getCurrentStepMeta()
+        : null;
+    const syllableLabel = typeof window.ChimeraJodelBridge.getCurrentSyllableLabel === 'function'
+        ? window.ChimeraJodelBridge.getCurrentSyllableLabel()
+        : '';
+
     return {
-        telemetry: typeof window.ChimeraJodelBridge.getRawTelemetry === 'function'
-            ? window.ChimeraJodelBridge.getRawTelemetry()
-            : null,
+        telemetry: rawTele,
         body: defaultBody,
         sampleRate,
-        syllableLabel: typeof window.ChimeraJodelBridge.getCurrentSyllableLabel === 'function'
-            ? window.ChimeraJodelBridge.getCurrentSyllableLabel()
-            : ''
+        syllableLabel,
+        faces: [{
+            telemetry: rawTele,
+            body: defaultBody,
+            sampleRate,
+            syllableLabel,
+            vowel: stepMeta ? stepMeta.vowel : undefined,
+            kind: stepMeta ? stepMeta.kind : undefined,
+            f0Hz: stepMeta ? stepMeta.f0Hz : 0,
+            playing: Boolean(stepMeta ? stepMeta.playing : (status && status.playing))
+        }]
     };
+};
+
+window._mountSafeAnatomyCanvas = async function(canvas, wasmSource, getState) {
+    if (!canvas || !window.ChimeraAnatomy || typeof window.ChimeraAnatomy.mountAnatomyCanvas !== 'function') {
+        return null;
+    }
+    if (!canvas._origGetBoundingClientRect && typeof canvas.getBoundingClientRect === 'function') {
+        const origRect = canvas.getBoundingClientRect.bind(canvas);
+        canvas._origGetBoundingClientRect = origRect;
+        // Backing-Pixel auf <= 760x250 begrenzen, damit der Glow-Shader flüssig bei ~60 FPS bleibt
+        canvas.getBoundingClientRect = () => {
+            const r = origRect();
+            const dpr = Math.min(2, window.devicePixelRatio || 1);
+            const maxCssW = Math.max(240, Math.round(760 / dpr));
+            const maxCssH = Math.max(120, Math.round(250 / dpr));
+            const rawW = r.width || canvas.clientWidth || 320;
+            const rawH = r.height || canvas.clientHeight || 200;
+            const scale = Math.min(1, maxCssW / Math.max(1, rawW), maxCssH / Math.max(1, rawH));
+            return {
+                top: r.top, left: r.left, right: r.right, bottom: r.bottom, x: r.x, y: r.y,
+                width: Math.max(120, Math.round(rawW * scale)),
+                height: Math.max(120, Math.round(rawH * scale))
+            };
+        };
+    }
+    return await window.ChimeraAnatomy.mountAnatomyCanvas(canvas, wasmSource, getState);
 };
 
 window._getChimeraWasmSource = async function() {
@@ -779,7 +868,7 @@ window.startPanoAnatomyView = async function(panoId) {
     try {
         const wasmSource = await window._getChimeraWasmSource();
         if (!wasmSource) return null;
-        const ctrl = await window.ChimeraAnatomy.mountAnatomyCanvas(
+        const ctrl = await window._mountSafeAnatomyCanvas(
             canvas,
             wasmSource,
             () => window._getChimeraAnatomyState(panoId)
@@ -820,6 +909,12 @@ window.startVinylAnatomyView = async function() {
     if (!canvas) return null;
     canvas.style.display = 'block';
 
+    const btn = document.getElementById('btn-vinyl-vox-toggle');
+    if (btn) {
+        btn.style.background = '#FF6600';
+        btn.style.color = '#1a1a1a';
+    }
+
     if (window.vinylAnatomyController) {
         window.vinylAnatomyController.resize();
         return window.vinylAnatomyController;
@@ -832,7 +927,7 @@ window.startVinylAnatomyView = async function() {
     try {
         const wasmSource = await window._getChimeraWasmSource();
         if (!wasmSource) return null;
-        const ctrl = await window.ChimeraAnatomy.mountAnatomyCanvas(
+        const ctrl = await window._mountSafeAnatomyCanvas(
             canvas,
             wasmSource,
             () => window._getChimeraAnatomyState(null)
@@ -845,6 +940,29 @@ window.startVinylAnatomyView = async function() {
     }
 };
 
+window.toggleVinylAnatomyView = async function(forceShow) {
+    const canvas = document.getElementById('vinyl-anatomy-canvas');
+    const btn = document.getElementById('btn-vinyl-vox-toggle');
+    if (!canvas) return;
+
+    const currentlyVisible = canvas.style.display === 'block';
+    const shouldShow = (typeof forceShow === 'boolean') ? forceShow : !currentlyVisible;
+
+    if (shouldShow) {
+        await window.startVinylAnatomyView();
+    } else {
+        canvas.style.display = 'none';
+        if (btn) {
+            btn.style.background = '';
+            btn.style.color = '';
+        }
+        if (window.vinylAnatomyController) {
+            try { window.vinylAnatomyController.destroy(); } catch (e) {}
+            window.vinylAnatomyController = null;
+        }
+    }
+};
+
 window.stopAllAnatomyViews = function() {
     Object.keys(window.panoAnatomyControllers || {}).forEach(id => {
         try { window.panoAnatomyControllers[id].destroy(); } catch (e) {}
@@ -853,7 +971,7 @@ window.stopAllAnatomyViews = function() {
     document.querySelectorAll('[id^="anatomy-canvas-"]').forEach(c => {
         c.style.display = 'none';
     });
-    document.querySelectorAll('[id^="btn-vox-toggle-"]').forEach(btn => {
+    document.querySelectorAll('[id^="btn-vox-toggle-"], #btn-vinyl-vox-toggle').forEach(btn => {
         btn.style.background = '';
         btn.style.color = '';
     });
@@ -874,38 +992,51 @@ window.JODEL_ICONS = {
 };
 
 window.getPopupHTML = function(pano) {
-    const s = window.activeSynth && window.activeSynth[pano.id] ? window.activeSynth[pano.id] : { mode: 'chord', scale: 'lydian', waveform: 'sine' };
+    const s = window.activeSynth && window.activeSynth[pano.id] ? window.activeSynth[pano.id] : { mode: 'chord', scale: 'lydian', wave: 'darkpad' };
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     const isRelief = !!pano.is_relief;
+    const hasJodelSeq = Boolean(window.panoJodelSequences && window.panoJodelSequences[pano.id]);
+    const jodelActiveStyle = hasJodelSeq ? 'style="background:#FF6600; color:#1a1a1a;"' : '';
+    const safeTitle = escapeUiHtml(pano.titel || pano.title || `Panorama ${pano.id}`);
+    const safeDate = escapeUiHtml(pano.datum || pano.date_added || '--');
+    const safeCam = escapeUiHtml(pano.kamera || (isRelief ? 'Relief' : 'Optisch'));
     const containerMediaHTML = (!isRelief && pano.bildUrl)
-        ? `<img id="popup-img-${pano.id}" src="${pano.bildUrl}" class="popup-img" />`
+        ? `<img id="popup-img-${pano.id}" src="${escapeUiHtml(pano.bildUrl)}" class="popup-img" />`
         : `<div id="relief-display" style="width:100%; height:220px; background:#09090b;"></div>`;
     const containerOnClick = (!isRelief && pano.bildUrl)
-        ? `onclick="window.openMapOverlay('${pano.id}', '${pano.bildUrl}')" title="${t.vergroessern || 'Vergrößern (Vollbild)'}"`
+        ? `onclick="window.openMapOverlay('${pano.id}', '${escapeUiHtml(pano.bildUrl)}')" title="${escapeUiHtml(t.vergroessern || 'Vergrößern (Vollbild)')}"`
         : '';
 
     return `
         <div class="popup-content">
-            <div class="popup-header">
-                <h3 style="margin: 0 0 5px 0; font-size: 18px;">${pano.titel}</h3>
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-cavity-black border border-border-hardware px-3 py-2 mb-3">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2 h-2 bg-primary-container shrink-0"></span>
+                    <h3 class="truncate">${safeTitle}</h3>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="window.exportPanoWav('${pano.id}')" class="px-2.5 py-1 bg-surface-rack border border-border-hardware text-secondary hover:bg-secondary hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">EXPORT WAV</button>
+                    <button type="button" onclick="window.exportPanoMidi('${pano.id}')" class="px-2.5 py-1 bg-surface-rack border border-border-hardware text-tertiary hover:bg-tertiary hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">EXPORT MID</button>
+                    <button type="button" id="btn-synth-esc-${pano.id}" onclick="window.closePanoModal()" class="px-2.5 py-1 bg-hazard-red text-cavity-black border border-cavity-black font-label-micro font-bold uppercase cursor-pointer shadow-[1px_1px_0_#000]">[ ESC // RACK ]</button>
+                </div>
             </div>
-            <div style="font-size: 13px; color: #aaa; margin-bottom: 10px;">📅 ${pano.datum} | 📷 ${pano.kamera || (isRelief ? 'Relief' : 'Unbekannt')}</div>
+            <div class="text-[11px] text-text-dim mb-2.5 font-body-mono uppercase">📅 ${safeDate} &nbsp;|&nbsp; 📷 ${safeCam}</div>
             
-            <div id="bild-container-${pano.id}" class="bild-container" ${containerOnClick}>
+            <div id="bild-container-${pano.id}" class="bild-container" style="${isRelief ? 'cursor:default;' : ''}" ${containerOnClick}>
                 ${containerMediaHTML}
                 <canvas id="canvas_${pano.id}" class="punktOverlay"></canvas>
                 <canvas id="anatomy-canvas-${pano.id}" class="anatomyOverlay" style="display:none; position:absolute; inset:0; width:100%; height:100%; z-index:4; background:#09090b; pointer-events:none;"></canvas>
             </div>
 
-            <div class="view-toggle-container" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                <div style="display:flex; align-items:center; gap:6px;">
+            <div class="view-toggle-container" style="display:flex; align-items:center; justify-content:${isRelief ? 'flex-end' : 'space-between'}; gap:8px;">
+                ${isRelief ? '' : `<div style="display:flex; align-items:center; gap:6px;">
                     <label class="te-switch">
                         <input type="checkbox" id="view-toggle-${pano.id}" onchange="window.toggleViewMode('${pano.id}', this.checked)">
                         <span class="te-slider"></span>
                     </label>
                     <span class="te-switch-label" id="lbl-view-toggle-${pano.id}">${t.raster_view || 'Raster'}</span>
-                </div>
-                <button type="button" class="icon-btn" id="btn-vox-toggle-${pano.id}" onclick="event.stopPropagation(); window.togglePanoAnatomyView('${pano.id}')" title="Chimera Vocal Tract" style="font-size:10px; padding:2px 6px; height:auto;">[ VOX ]</button>
+                </div>`}
+                <button type="button" class="icon-btn" id="btn-vox-toggle-${pano.id}" onclick="event.stopPropagation(); window.togglePanoAnatomyView('${pano.id}')" title="Chimera Vocal Tract" style="font-size:10px; padding:2px 8px; height:auto; width:auto;">[ VOX ]</button>
             </div>
 
 
@@ -933,7 +1064,7 @@ window.getPopupHTML = function(pano) {
                 <div class="synth-layout-right">
                     <div class="dropdown-box">
 
-                        <select id="sel_mode_${pano.id}" onchange="window.activeSynth['${pano.id}'].mode = this.value; if(window.panoAiSequences && window.panoAiSequences['${pano.id}']) { window.panoAiSequences['${pano.id}'] = null; let btn = document.getElementById('btn-ai-compose-${pano.id}'); if(btn){ btn.style.background=''; btn.style.color=''; } }">
+                        <select id="sel_mode_${pano.id}" aria-label="Modus" onchange="window.activeSynth['${pano.id}'].mode = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
                             <option value="chord" ${s.mode === 'chord' ? 'selected' : ''}>${t.mod_gleich || "Akkord"}</option>
                             <option value="lr" ${s.mode === 'lr' ? 'selected' : ''}>${t.mod_lr || "L -> R"}</option>
                             <option value="rl" ${s.mode === 'rl' ? 'selected' : ''}>${t.mod_rl || "R -> L"}</option>
@@ -941,7 +1072,7 @@ window.getPopupHTML = function(pano) {
                     </div>
                     <div class="dropdown-box">
 
-                        <select id="sel_scale_${pano.id}" onchange="window.activeSynth['${pano.id}'].scale = this.value; if(window.panoAiSequences && window.panoAiSequences['${pano.id}']) { window.panoAiSequences['${pano.id}'] = null; let btn = document.getElementById('btn-ai-compose-${pano.id}'); if(btn){ btn.style.background=''; btn.style.color=''; } }">
+                        <select id="sel_scale_${pano.id}" aria-label="Tonleiter" onchange="window.activeSynth['${pano.id}'].scale = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
                             <option value="major" ${s.scale === 'major' ? 'selected' : ''}>${t.scale_major || "Dur"}</option>
                             <option value="minor" ${s.scale === 'minor' ? 'selected' : ''}>${t.scale_minor || "Moll"}</option>
                             <option value="lydian" ${s.scale === 'lydian' ? 'selected' : ''}>${t.scale_lydian || "Lydisch"}</option>
@@ -952,7 +1083,7 @@ window.getPopupHTML = function(pano) {
                     </div>
                     <div class="dropdown-box">
 
-                        <select id="sel_wave_${pano.id}" onchange="window.activeSynth['${pano.id}'].wave = this.value; if(window.panoAiSequences && window.panoAiSequences['${pano.id}']) { window.panoAiSequences['${pano.id}'] = null; let btn = document.getElementById('btn-ai-compose-${pano.id}'); if(btn){ btn.style.background=''; btn.style.color=''; } }">
+                        <select id="sel_wave_${pano.id}" aria-label="Wellenform" onchange="window.activeSynth['${pano.id}'].wave = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
                             <option value="sine" ${s.wave === 'sine' ? 'selected' : ''}>${t.wave_sine || "Sinus"}</option>
                             <option value="triangle" ${s.wave === 'triangle' ? 'selected' : ''}>${t.wave_triangle || "Dreieck"}</option>
                             <option value="sawtooth" ${s.wave === 'sawtooth' ? 'selected' : ''}>${t.wave_sawtooth || "Sägezahn"}</option>
@@ -969,23 +1100,24 @@ window.getPopupHTML = function(pano) {
             </div>
 
             <div class="action-btn-row">
-                <button class="icon-btn" id="btn-ai-compose-${pano.id}" onclick="window.aiComposePano('${pano.id}')" title="${t.hint_jodel_gen || 'Schritt 1: Jodel-Stimme aus Kontur berechnen'}">${window.JODEL_ICONS.gen}</button>
-                <button class="icon-btn" id="btn-ai-play-${pano.id}" onclick="window.playAiPanoAudio('${pano.id}')" title="${t.hint_jodel_play || 'Schritt 2: Jodel-Stimme abspielen'}">${window.JODEL_ICONS.play}</button>
-                <button class="icon-btn" title="${t.hint_play_current || 'Play'}" onclick="window.playMultiPanorama('${pano.id}', null, false)">▶</button>
-                <button class="icon-btn" title="${t.hint_play_sel || 'Play Selection'}" onclick="window.playMultiPanorama('${pano.id}', null, true)">♫</button>
-                <button class="icon-btn" title="${t.hint_load_sel || 'Load Preset'}" onclick="window.loadSelectedPreset('${pano.id}')">⇪</button>
-                <button class="icon-btn" id="save-btn-${pano.id}" title="${t.hint_save || 'Save'}" onclick="window.savePreset('${pano.id}')">⚑</button>
+                <button type="button" class="icon-btn" id="btn-jodel-compose-${pano.id}" ${jodelActiveStyle} onclick="window.jodelComposePano('${pano.id}')" title="${escapeUiHtml(t.hint_jodel_gen || 'Schritt 1: Jodel-Stimme aus Kontur berechnen')}">${window.JODEL_ICONS.gen}</button>
+                <button type="button" class="icon-btn" id="btn-jodel-play-${pano.id}" onclick="window.playJodelPanoAudio('${pano.id}')" title="${escapeUiHtml(t.hint_jodel_play || 'Schritt 2: Jodel-Stimme abspielen')}">${window.JODEL_ICONS.play}</button>
+                <button type="button" class="icon-btn" title="${escapeUiHtml(t.hint_play_current || 'Play')}" onclick="window.playMultiPanorama('${pano.id}', null, false)">▶</button>
+                <button type="button" class="icon-btn" title="${escapeUiHtml(t.hint_play_sel || 'Play Selection')}" onclick="window.playMultiPanorama('${pano.id}', null, true)">♫</button>
+                <button type="button" class="icon-btn" title="${escapeUiHtml(t.hint_load_sel || 'Load Preset')}" onclick="window.loadSelectedPreset('${pano.id}')">⇪</button>
+                <button type="button" class="icon-btn" id="save-btn-${pano.id}" title="${escapeUiHtml(t.hint_save || 'Save')}" onclick="window.savePreset('${pano.id}')">⚑</button>
             </div>
 
-            <div class="chimera-voice-bar" style="display:flex; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
-                <label style="flex:1; display:flex; flex-direction:column; gap:2px;">
+            <div class="chimera-voice-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
+                <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
                     <span>${t.jodel_voice_label || 'Stimme (M↔F)'}: <strong id="lbl-voice-${pano.id}" style="color:#00BFFF;">${Math.round(((s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25)) * 100)}%</strong></span>
                     <input type="range" id="range_voice_${pano.id}" min="0" max="1" step="0.05" value="${s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].voiceCharacter = parseFloat(this.value); document.getElementById('lbl-voice-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.ChimeraJodelBridge){ window.ChimeraJodelBridge.setVoiceCharacter(parseFloat(this.value)); }">
                 </label>
-                <label style="flex:1; display:flex; flex-direction:column; gap:2px;">
+                <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
                     <span>${t.jodel_jump_label || 'Jodelsprung'}: <strong id="lbl-jump-${pano.id}" style="color:#00BFFF;">${Math.round(((s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70)) * 100)}%</strong></span>
-                    <input type="range" id="range_jump_${pano.id}" min="0" max="1" step="0.05" value="${s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].jumpIntensity = parseFloat(this.value); document.getElementById('lbl-jump-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.panoAiSequences && window.panoAiSequences['${pano.id}']) { window.panoAiSequences['${pano.id}'] = null; let btn = document.getElementById('btn-ai-compose-${pano.id}'); if(btn){ btn.style.background=''; btn.style.color=''; } }">
+                    <input type="range" id="range_jump_${pano.id}" min="0" max="1" step="0.05" value="${s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].jumpIntensity = parseFloat(this.value); document.getElementById('lbl-jump-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
                 </label>
+                <button type="button" id="btn-hq-wasm-${pano.id}" onclick="window.renderPanoHqCache('${pano.id}')" title="Optional: Volle Chimera-WASM-Qualität einmalig im Hintergrund rendern &amp; cachen" style="padding:5px 8px; background:#1a1c20; border:1px solid #444; color:#e5e0d8; font-size:9px; font-weight:bold; cursor:pointer; white-space:nowrap;">HQ WASM</button>
             </div>
 
             <div class="presets-section">
@@ -1004,56 +1136,59 @@ window.isVinylGenerating = false;
 window.vinylRotationInterval = null;
 window.vinylRotationAngle = 0;
 
-window.toggleVinylMode = function() {
-    let menu = document.getElementById('vinyl-menu');
-    if (menu.style.display === 'none' || menu.style.display === '') {
-        menu.style.display = 'flex';
-
-        let uiMenu = document.getElementById('ui-menu');
-        if (uiMenu) {
-            menu.style.width = Math.min(window.innerWidth - 20, Math.max(440, uiMenu.offsetWidth)) + 'px';
-        }
-
-        // Setup ResizeObserver to adjust speed fader width to its container height
-        if (!window.vinylFaderObserver) {
-            let speedBox = document.getElementById('vinyl-speed-box');
-            let rangeSpeed = document.getElementById('range_vinyl_speed');
-            let mutationBox = document.getElementById('vinyl-mutation-box');
-            let rangeMutation = document.getElementById('range_vinyl_mutation');
-            if (speedBox && rangeSpeed) {
-                window.vinylFaderObserver = new ResizeObserver(entries => {
-                    for (let entry of entries) {
-                        let h = entry.contentRect.height;
-                        // Fader Container has some padding and icon on top, height of fader is h - roughly 60px
-                        let availableHeight = h - 60;
-                        if (availableHeight > 20) {
-                            rangeSpeed.style.width = availableHeight + 'px';
-                            if (rangeMutation) {
-                                rangeMutation.style.width = availableHeight + 'px';
-                            }
-                        }
+window.setupVinylFaderObserver = function() {
+    if (window.vinylFaderObserver) return;
+    const speedBox = document.getElementById('vinyl-speed-box');
+    const rangeSpeed = document.getElementById('range_vinyl_speed');
+    const mutationBox = document.getElementById('vinyl-mutation-box');
+    const rangeMutation = document.getElementById('range_vinyl_mutation');
+    if (speedBox && rangeSpeed) {
+        window.vinylFaderObserver = new ResizeObserver(entries => {
+            for (const entry of entries) {
+                const h = entry.contentRect.height;
+                const availableHeight = h - 60;
+                if (availableHeight > 20) {
+                    rangeSpeed.style.width = availableHeight + 'px';
+                    if (rangeMutation) {
+                        rangeMutation.style.width = availableHeight + 'px';
                     }
-                });
-                window.vinylFaderObserver.observe(speedBox);
-                if (mutationBox) {
-                    window.vinylFaderObserver.observe(mutationBox);
                 }
             }
+        });
+        window.vinylFaderObserver.observe(speedBox);
+        if (mutationBox) {
+            window.vinylFaderObserver.observe(mutationBox);
         }
+    }
+};
 
-        window.drawVinylCanvas();
-        if (typeof window.loadVinylPresets === 'function') {
-            window.loadVinylPresets();
-        }
+window.syncRpmToggleLabel = function(rpmVal) {
+    const btn = document.getElementById('btn-rpm-toggle');
+    if (!btn) return;
+    const rpm = Math.round(parseFloat(rpmVal) || 33);
+    if (rpm === 33) btn.innerText = '[ 33⅓ RPM ]';
+    else btn.innerText = `[ ${rpm} RPM ]`;
+};
+
+window.toggleVinylRpmPreset = function() {
+    const rangeSpeed = document.getElementById('range_vinyl_speed');
+    const tt = document.getElementById('tt_val_vinyl_speed');
+    const current = parseFloat(rangeSpeed?.value || 33);
+    const nextRpm = (Math.round(current) === 45) ? 33 : 45;
+    if (rangeSpeed) rangeSpeed.value = String(nextRpm);
+    if (tt) tt.innerText = String(nextRpm);
+    window.syncRpmToggleLabel(nextRpm);
+    if (typeof window.updateVinylSpeed === 'function') {
+        window.updateVinylSpeed(nextRpm);
+    }
+};
+
+window.toggleVinylMode = function() {
+    if (window.currentAppTab === 'rec') {
+        const backTab = (window._lastNonSynthTab && window._lastNonSynthTab !== 'rec') ? window._lastNonSynthTab : 'gps';
+        window.switchAppTab(backTab);
     } else {
-        menu.style.display = 'none';
-        if (window.vinylRotationInterval) {
-            clearInterval(window.vinylRotationInterval);
-            window.vinylRotationInterval = null;
-        }
-        if (typeof window.stopAllAudio === 'function') {
-            window.stopAllAudio();
-        }
+        window.switchAppTab('rec');
     }
 };
 
@@ -1116,16 +1251,88 @@ window.generateVinyl = async function() {
 
     btnGen.innerHTML = originalText;
     window.isVinylGenerating = false;
-    window.vinylAiSequence = null; // Reset AI sequence on new generation
+    window.vinylJodelSequence = null; // Reset Jodel sequence on new generation
+    if (typeof window.invalidateVinylJodelSequence === 'function') window.invalidateVinylJodelSequence();
     window.drawVinylCanvas();
 };
 
-window.panoAiSequences = {};
+window.renderPanoHqCache = async function(panoId) {
+    const btn = document.getElementById(`btn-hq-wasm-${panoId}`);
+    if (!window.ChimeraJodelBridge || typeof window.ChimeraJodelBridge.renderHqToCache !== 'function') {
+        alert('Chimera HQ-Renderer ist nicht verfügbar.');
+        return;
+    }
+    if (btn && btn.dataset.rendering === '1') {
+        window.ChimeraJodelBridge.cancelHqRender();
+        return;
+    }
 
-window.aiComposePano = async function(panoId) {
+    let sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
+    if (!sequence || sequence.engine !== 'chimera') {
+        if (typeof window.jodelComposePano === 'function') {
+            await window.jodelComposePano(panoId);
+            sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
+        }
+    }
+    if (!sequence || sequence.engine !== 'chimera') return;
+
+    const activeVoice = (window.activeSynth && window.activeSynth[panoId] && window.activeSynth[panoId].voiceCharacter !== undefined)
+        ? window.activeSynth[panoId].voiceCharacter
+        : (sequence.body ? sequence.body.female : 0.25);
+
+    if (btn) {
+        btn.dataset.rendering = '1';
+        btn.innerText = 'HQ 0%';
+        btn.style.background = '#2a1a0e';
+        btn.style.borderColor = '#FF6600';
+        btn.style.color = '#FF6600';
+    }
+
+    try {
+        await window.ChimeraJodelBridge.renderHqToCache(sequence, {
+            body: { female: activeVoice, child: 0 }
+        }, (progress) => {
+            const pct = Math.min(100, Math.round((progress || 0) * 100));
+            if (btn) btn.innerText = `HQ ${pct}%`;
+            if (typeof window.setTelemetryState === 'function') {
+                window.setTelemetryState(`STATUS: HQ RENDER // ${pct}%`, 'ENGINE: CHIMERA WASM');
+            }
+        });
+        if (btn) {
+            btn.dataset.rendering = '0';
+            btn.innerText = 'HQ ✓';
+            btn.style.background = '#FF6600';
+            btn.style.borderColor = '#FF6600';
+            btn.style.color = '#111111';
+        }
+        if (typeof window.setTelemetryState === 'function') {
+            window.setTelemetryState('STATUS: READY // HQ WASM CACHED', 'ENGINE: HQ CACHE');
+        }
+    } catch (e) {
+        if (btn) {
+            btn.dataset.rendering = '0';
+            btn.innerText = 'HQ WASM';
+            btn.style.background = '#1a1c20';
+            btn.style.borderColor = '#444';
+            btn.style.color = '#e5e0d8';
+        }
+        if (e && String(e.message || e).includes('abgebrochen')) {
+            if (typeof window.setTelemetryState === 'function') {
+                window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+            }
+            return;
+        }
+        console.warn('HQ WASM Render Fehler:', e);
+        alert('HQ WASM Render fehlgeschlagen: ' + (e && e.message ? e.message : e));
+    }
+};
+
+window.panoJodelSequences = {};
+
+window.jodelComposePano = async function(panoId) {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
-    let btnAi = document.getElementById(`btn-ai-compose-${panoId}`);
-    if (!btnAi || window.isAiComposing) return;
+    let btnJodel = document.getElementById(`btn-jodel-compose-${panoId}`);
+    if (!btnJodel || window.isJodelComposing) return;
 
     const daten = window.panoDataCache[panoId];
     const s = window.activeSynth[panoId];
@@ -1139,20 +1346,20 @@ window.aiComposePano = async function(panoId) {
         return;
     }
 
-    window.panoAiSequences = window.panoAiSequences || {};
-    window.panoAiSequences[panoId] = null;
+    window.panoJodelSequences = window.panoJodelSequences || {};
+    window.panoJodelSequences[panoId] = null;
 
-    window.isAiComposing = true;
-    let originalText = btnAi.innerHTML;
-    let originalStyle = btnAi.getAttribute('style') || '';
-    btnAi.disabled = true;
+    window.isJodelComposing = true;
+    let originalText = btnJodel.innerHTML;
+    let originalStyle = btnJodel.getAttribute('style') || '';
+    btnJodel.disabled = true;
 
     let blinkState = false;
     let blinkInterval = setInterval(() => {
         blinkState = !blinkState;
-        btnAi.innerHTML = blinkState ? "⏳" : "•••";
-        btnAi.style.background = blinkState ? "#FF6600" : "#1a1a1a";
-        btnAi.style.color = blinkState ? "#1a1a1a" : "#FF6600";
+        btnJodel.innerHTML = blinkState ? "⏳" : "•••";
+        btnJodel.style.background = blinkState ? "#FF6600" : "#1a1a1a";
+        btnJodel.style.color = blinkState ? "#1a1a1a" : "#FF6600";
     }, 300);
 
     try {
@@ -1170,33 +1377,33 @@ window.aiComposePano = async function(panoId) {
             jumpIntensity: jumpVal,
             title: (window.currentOpenPano && window.currentOpenPano.titel) || `Panorama ${panoId}`
         });
-        window.panoAiSequences[panoId] = plan;
+        window.panoJodelSequences[panoId] = plan;
 
         // Success state
-        btnAi.style.background = "#FF6600";
-        btnAi.style.color = "#1a1a1a";
-        btnAi.innerHTML = window.JODEL_ICONS.gen;
-        btnAi.disabled = false;
+        btnJodel.style.background = "#FF6600";
+        btnJodel.style.color = "#1a1a1a";
+        btnJodel.innerHTML = window.JODEL_ICONS.gen;
+        btnJodel.disabled = false;
     } catch (e) {
-        console.error("Fehler bei Chimera AI Generierung:", e);
-        alert((t.alert_ai_error || "Fehler bei der AI Generierung: ") + e.message);
+        console.error("Fehler bei Chimera-Jodel-Generierung:", e);
+        alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
 
-        btnAi.innerHTML = originalText;
-        btnAi.setAttribute('style', originalStyle);
-        btnAi.disabled = false;
+        btnJodel.innerHTML = originalText;
+        btnJodel.setAttribute('style', originalStyle);
+        btnJodel.disabled = false;
     } finally {
         clearInterval(blinkInterval);
-        window.isAiComposing = false;
+        window.isJodelComposing = false;
     }
 };
 
-window.aiComposeVinyl = async function() {
+window.jodelComposeVinyl = async function() {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
 
-    let btnAi = document.getElementById('btn-ai-compose');
-    if (!btnAi || window.isAiComposing) return;
+    let btnJodel = document.getElementById('btn-jodel-compose');
+    if (!btnJodel || window.isJodelComposing) return;
 
-    window.vinylAiSequence = null; // Clear previous AI sequence to allow new generation
+    window.vinylJodelSequence = null; // Clear previous Jodel sequence to allow new generation
     window.vinylProgress = 0;
 
     if (!window.vinylArray || window.vinylArray.length < 16) {
@@ -1209,17 +1416,17 @@ window.aiComposeVinyl = async function() {
         return;
     }
 
-    window.isAiComposing = true;
-    let originalText = btnAi.innerHTML;
-    let originalStyle = btnAi.getAttribute('style') || '';
-    btnAi.disabled = true;
+    window.isJodelComposing = true;
+    let originalText = btnJodel.innerHTML;
+    let originalStyle = btnJodel.getAttribute('style') || '';
+    btnJodel.disabled = true;
 
     let blinkState = false;
     let blinkInterval = setInterval(() => {
         blinkState = !blinkState;
-        btnAi.innerHTML = blinkState ? "⏳" : "•••";
-        btnAi.style.background = blinkState ? "#FF6600" : "#1a1a1a";
-        btnAi.style.color = blinkState ? "#1a1a1a" : "#FF6600";
+        btnJodel.innerHTML = blinkState ? "⏳" : "•••";
+        btnJodel.style.background = blinkState ? "#FF6600" : "#1a1a1a";
+        btnJodel.style.color = blinkState ? "#1a1a1a" : "#FF6600";
     }, 300);
 
     try {
@@ -1237,7 +1444,7 @@ window.aiComposeVinyl = async function() {
             jumpIntensity: jumpVal
         };
 
-        window.vinylAiSequence = await window.ChimeraJodelBridge.planFromContour(window.vinylArray, synthSettings, {
+        window.vinylJodelSequence = await window.ChimeraJodelBridge.planFromContour(window.vinylArray, synthSettings, {
             isVinyl: true,
             targetDurationSec: baseDurationAt33,
             voiceCharacter: voiceVal,
@@ -1245,20 +1452,20 @@ window.aiComposeVinyl = async function() {
             title: 'Vinyl'
         });
     } catch (e) {
-        console.error("Fehler bei Chimera Vinyl AI Generierung:", e);
-        alert((t.alert_ai_error || "Fehler bei der AI Generierung: ") + e.message);
+        console.error("Fehler bei Chimera Vinyl Jodel Generierung:", e);
+        alert((t.alert_ai_error || "Fehler bei der Chimera-Jodel-Generierung: ") + e.message);
     } finally {
         clearInterval(blinkInterval);
-        if (window.vinylAiSequence) {
-            btnAi.style.background = "#FF6600";
-            btnAi.style.color = "#1a1a1a";
-            btnAi.innerHTML = window.JODEL_ICONS.gen;
+        if (window.vinylJodelSequence) {
+            btnJodel.style.background = "#FF6600";
+            btnJodel.style.color = "#1a1a1a";
+            btnJodel.innerHTML = window.JODEL_ICONS.gen;
         } else {
-            btnAi.innerHTML = originalText;
-            btnAi.setAttribute('style', originalStyle);
+            btnJodel.innerHTML = originalText;
+            btnJodel.setAttribute('style', originalStyle);
         }
-        btnAi.disabled = false;
-        window.isAiComposing = false;
+        btnJodel.disabled = false;
+        window.isJodelComposing = false;
     }
 };
 
@@ -1343,7 +1550,7 @@ window.drawVinylCanvas = function() {
 };
 
 window.vinylIsPlaying = false;
-    window.isPlayingAiVinyl = false;
+window.isPlayingJodelVinyl = false;
 window.vinylDotAnimationReq = null;
 window.vinylStartTime = null;
 window.vinylProgress = 0;
@@ -1362,12 +1569,12 @@ window.startVinylDotAnimation = function() {
 
     let totalPoints = window.vinylArray && window.vinylArray.length > 0 ? window.vinylArray.length : 1000;
 
-    // Duration in ms based on 20 rotations and current RPM (or AI generated sequence time).
+    // Duration in ms based on 20 rotations and current RPM (or Jodel generated sequence time).
     let getDuration = () => {
         let rpm = parseFloat(document.getElementById('range_vinyl_speed')?.value || 33);
-        if (window.vinylAiSequence) {
+        if (window.isPlayingJodelVinyl && window.vinylJodelSequence) {
             let speedMultiplier = rpm / 33.0;
-            return (window.vinylAiSequence.totalTime / speedMultiplier) * 1000;
+            return (window.vinylJodelSequence.totalTime / speedMultiplier) * 1000;
         }
         return (window.vinylTotalRotations / rpm) * 60 * 1000;
     };
@@ -1479,8 +1686,8 @@ window.startVinylDotAnimation = function() {
                         window.vinylIsPlaying = false;
                         let btnPlay = document.getElementById('btn-vinyl-play');
                         if (btnPlay) { btnPlay.style.background = ''; btnPlay.style.color = ''; }
-                        let btnAiPlay = document.getElementById('btn-ai-play');
-                        if (btnAiPlay) { btnAiPlay.style.background = ''; btnAiPlay.style.color = ''; }
+                        let btnJodelPlay = document.getElementById('btn-jodel-play');
+                        if (btnJodelPlay) { btnJodelPlay.style.background = ''; btnJodelPlay.style.color = ''; }
                     }
                 }
             }
@@ -1550,22 +1757,22 @@ window.stopVinylRotation = function() {
         btnPlay.style.background = '';
         btnPlay.style.color = '';
     }
-    let btnAiPlay = document.getElementById('btn-ai-play');
-    if (btnAiPlay) {
-        btnAiPlay.style.background = '';
-        btnAiPlay.style.color = '';
+    let btnJodelPlay = document.getElementById('btn-jodel-play');
+    if (btnJodelPlay) {
+        btnJodelPlay.style.background = '';
+        btnJodelPlay.style.color = '';
     }
     window.vinylIsPlaying = false;
-    window.isPlayingAiVinyl = false;
+    window.isPlayingJodelVinyl = false;
 };
 
 
 
-window.playAiVinyl = async function() {
+window.playJodelVinyl = async function() {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
 
-    if (!window.vinylAiSequence || window.vinylAiSequence.engine !== 'chimera') {
-        window.vinylAiSequence = null;
+    if (!window.vinylJodelSequence || window.vinylJodelSequence.engine !== 'chimera') {
+        window.vinylJodelSequence = null;
         alert(t.alert_gen_ai_seq_first || "Bitte klicke zuerst auf das Berg-Symbol (Jodel generieren), um die Jodel-Sequenz für diese Vinyl-Platte zu berechnen!");
         return;
     }
@@ -1575,7 +1782,7 @@ window.playAiVinyl = async function() {
         return;
     }
 
-    let btnAiPlay = document.getElementById('btn-ai-play');
+    let btnJodelPlay = document.getElementById('btn-jodel-play');
 
     if (window.vinylIsPlaying) {
         window.stopVinylRotation();
@@ -1583,17 +1790,17 @@ window.playAiVinyl = async function() {
             window.stopAllAudio();
         }
         window.vinylIsPlaying = false;
-        window.isPlayingAiVinyl = false;
-        if (btnAiPlay) {
-            btnAiPlay.style.background = '';
-            btnAiPlay.style.color = '';
+        window.isPlayingJodelVinyl = false;
+        if (btnJodelPlay) {
+            btnJodelPlay.style.background = '';
+            btnJodelPlay.style.color = '';
         }
         return;
     }
 
     if (typeof window.unlockAudioSynchronously === 'function') {
-        const actx = window.unlockAudioSynchronously();
-        console.log('[Audio] State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
+        const actx = window.unlockAudioSynchronously(0.7);
+        console.log('[Audio] Chimera Vinyl State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
     }
     if (typeof window.stopAllAudio === 'function') {
         window.stopAllAudio();
@@ -1604,21 +1811,24 @@ window.playAiVinyl = async function() {
 
     let rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
     let totalRotations = (typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20;
-    let seqTotalTime = window.vinylAiSequence.totalTime || ((totalRotations / 33) * 60);
+    let seqTotalTime = window.vinylJodelSequence.totalTime || ((totalRotations / 33) * 60);
     let voiceVal = parseFloat(document.getElementById('range_vinyl_voice')?.value ?? 0.25);
 
     window.vinylProgress = 0;
     window.vinylAudioState = {
-        isAi: true,
+        isJodel: true,
         totalOriginalTime: seqTotalTime,
         getVinylDuration: (currentRpm) => seqTotalTime / ((currentRpm || 33) / 33.0)
     };
 
     window.vinylIsPlaying = true;
-    window.isPlayingAiVinyl = true;
-    if (btnAiPlay) {
-        btnAiPlay.style.background = '#FF6600';
-        btnAiPlay.style.color = '#1a1a1a';
+    window.isPlayingJodelVinyl = true;
+    if (btnJodelPlay) {
+        btnJodelPlay.style.background = '#FF6600';
+        btnJodelPlay.style.color = '#1a1a1a';
+    }
+    if (typeof window.setTelemetryState === 'function') {
+        window.setTelemetryState('STATUS: PLAYING // CHIMERA JODEL', 'ENGINE: CHIMERA JODEL');
     }
 
     let canvas = document.getElementById('vinyl-canvas');
@@ -1645,7 +1855,7 @@ window.playAiVinyl = async function() {
     }
 
     try {
-        await window.ChimeraJodelBridge.playPlan(window.vinylAiSequence, {
+        await window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
             speedMultiplier: rpm / 33.0,
             body: { female: voiceVal, child: 0 }
         }, {
@@ -1657,10 +1867,13 @@ window.playAiVinyl = async function() {
                     window.stopAllAnatomyViews();
                 }
                 window.vinylIsPlaying = false;
-                window.isPlayingAiVinyl = false;
-                if (btnAiPlay) {
-                    btnAiPlay.style.background = '';
-                    btnAiPlay.style.color = '';
+                window.isPlayingJodelVinyl = false;
+                if (btnJodelPlay) {
+                    btnJodelPlay.style.background = '';
+                    btnJodelPlay.style.color = '';
+                }
+                if (typeof window.setTelemetryState === 'function') {
+                    window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
                 }
             }
         });
@@ -1670,7 +1883,7 @@ window.playAiVinyl = async function() {
             window.stopAllAudio();
         }
         window.vinylIsPlaying = false;
-        window.isPlayingAiVinyl = false;
+        window.isPlayingJodelVinyl = false;
         alert((t.alert_audio_error || "Audio-Fehler: ") + e.message);
     }
 };
@@ -1703,7 +1916,7 @@ window.playVinyl = function() {
     }
 
     window.vinylIsPlaying = true;
-    window.isPlayingAiVinyl = false;
+    window.isPlayingJodelVinyl = false;
     if (btnPlay) {
         btnPlay.style.background = '#FF6600';
         btnPlay.style.color = '#1a1a1a';
@@ -1733,6 +1946,599 @@ window.playVinyl = function() {
 };
 
 
+// ============================================================================
+// QUICK TONE MATRIX, HOME CAROUSEL & PROFILES RACK
+// ============================================================================
+
+window.quickFilterState = {
+    elevationMin: 0,
+    scale: 'all',
+    carouselTag: 'all',
+    profileTag: 'all',
+    profileSearch: '',
+    profileSort: 'id'
+};
+window.selectedProfilePanoId = null;
+window._heroAuditioningId = null;
+window._originalPanoScales = null;
+window._originalVinylScale = null;
+
+window.resetHeroAuditionUi = function() {
+    if (!window._heroAuditioningId) return;
+    window._heroAuditioningId = null;
+    const btnAudition = document.getElementById('btn-hero-audition');
+    if (btnAudition) {
+        btnAudition.innerHTML = '<span class="material-symbols-outlined text-[16px]">play_arrow</span><span>AUDITION</span>';
+    }
+};
+window.onAudioPlaybackComplete = window.resetHeroAuditionUi;
+window.onAudioPlaybackReset = window.resetHeroAuditionUi;
+
+window.extractKurveFromCache = function(cached) {
+    if (!cached) return null;
+    if (Array.isArray(cached.kurve_y) && cached.kurve_y.length > 0) {
+        return cached.kurve_y;
+    }
+    if (cached.kurve_y_array) {
+        try {
+            const parsed = typeof cached.kurve_y_array === 'string'
+                ? JSON.parse(cached.kurve_y_array)
+                : cached.kurve_y_array;
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                return parsed.map(pt => (typeof pt === 'number'
+                    ? pt
+                    : ((pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) ? Number(pt.y) : Number((pt && pt.rawY) || 0))));
+            }
+        } catch (_) {}
+    }
+    return null;
+};
+
+window.parsePanoCoords = function(pano) {
+    if (!pano) return [46.8182, 8.2275];
+    if (pano.lat !== undefined && pano.lng !== undefined && !isNaN(parseFloat(pano.lat)) && !isNaN(parseFloat(pano.lng))) {
+        return [parseFloat(pano.lat), parseFloat(pano.lng)];
+    }
+    if (pano.position && typeof pano.position === 'string') {
+        const parts = pano.position.split(',').map(c => parseFloat(c.trim()));
+        if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+            return [parts[0], parts[1]];
+        }
+    }
+    return [46.8182, 8.2275];
+};
+
+window.getPanoElevationMetric = function(pano) {
+    if (!pano) return 0;
+    const explicit = parseFloat(pano.elevation ?? pano.hoehe ?? pano.altitude);
+    if (Number.isFinite(explicit)) return explicit;
+
+    const cached = window.panoDataCache && window.panoDataCache[pano.id];
+    const kurve = window.extractKurveFromCache(cached);
+    if (kurve && kurve.length > 0) {
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (let i = 0; i < kurve.length; i++) {
+            if (kurve[i] < minY) minY = kurve[i];
+            if (kurve[i] > maxY) maxY = kurve[i];
+        }
+        const refH = (cached && cached.bild_hoehe) || (cached && cached.is_relief ? 400 : Math.max(maxY, 1200));
+        const prominenceRatio = Math.max(0, Math.min(1, (maxY - minY) / refH));
+        return Math.round(prominenceRatio * 4500);
+    }
+
+    const peaks = parseInt(pano.peaks, 10) || 4;
+    const [lat] = window.parsePanoCoords(pano);
+    return Math.round(Math.min(4500, peaks * 320 + Math.abs(lat - 45) * 380));
+};
+
+window.getPanoTags = function(pano) {
+    if (!pano) return [];
+    const tags = [];
+    if (pano.kategorie) tags.push(String(pano.kategorie).trim().toUpperCase());
+    if (pano.region) tags.push(String(pano.region).trim().toUpperCase());
+    if (pano.kamera) tags.push(String(pano.kamera).trim().toUpperCase());
+    if (pano.scale) tags.push(String(pano.scale).trim().toUpperCase());
+    if (pano.mode) tags.push(String(pano.mode).trim().toUpperCase());
+    return Array.from(new Set(tags.filter(Boolean)));
+};
+
+window.buildHorizonSvgPath = function(kurve, width = 220, height = 56) {
+    if (!Array.isArray(kurve) || kurve.length < 2) {
+        return `M0,${height - 8} L${width},${height - 8}`;
+    }
+    const samples = Math.min(72, kurve.length);
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < kurve.length; i++) {
+        if (kurve[i] < minY) minY = kurve[i];
+        if (kurve[i] > maxY) maxY = kurve[i];
+    }
+    const span = (maxY - minY) || 1;
+    const pad = 6;
+    const usableH = Math.max(8, height - pad * 2);
+
+    let d = '';
+    for (let i = 0; i < samples; i++) {
+        const idx = Math.min(kurve.length - 1, Math.round((i / (samples - 1)) * (kurve.length - 1)));
+        const x = ((i / (samples - 1)) * width).toFixed(1);
+        const norm = (kurve[idx] - minY) / span; // smaller Y in photo = higher peak
+        const y = (pad + norm * usableH).toFixed(1);
+        d += (i === 0 ? `M${x},${y}` : ` L${x},${y}`);
+    }
+    return d;
+};
+
+window.refreshMapMarkersFromFilter = function() {
+    if (!window.markerClusterGroup || !Array.isArray(window.panoramenDaten)) return;
+    window.markerClusterGroup.clearLayers();
+    const minElev = window.quickFilterState.elevationMin || 0;
+
+    window.panoramenDaten.forEach(pano => {
+        if (!pano || !pano.id) return;
+        if (minElev > 0 && window.getPanoElevationMetric(pano) < minElev) return;
+        const coords = window.parsePanoCoords(pano);
+        const marker = L.marker(coords);
+        marker.panoId = pano.id;
+        marker.on('click', function() {
+            window.openPanoModal(pano);
+        });
+        window.markerClusterGroup.addLayer(marker);
+    });
+
+    if (window.reliefState === 1 || window.reliefState === 2) {
+        setTimeout(() => {
+            if (window.reliefState === 1 || window.reliefState === 2) {
+                document.querySelectorAll('.leaflet-marker-icon:not(.relief-marker-start):not(.relief-marker-end)')
+                    .forEach(m => { m.style.pointerEvents = 'none'; });
+            }
+        }, 0);
+    }
+};
+
+window.applyQuickScale = function(scaleName) {
+    window.quickFilterState.scale = scaleName || 'all';
+    const container = document.getElementById('quick-scale-buttons');
+    if (container) {
+        container.querySelectorAll('[data-scale]').forEach(btn => {
+            const match = btn.getAttribute('data-scale') === window.quickFilterState.scale;
+            if (match) {
+                btn.classList.add('is-active', 'bg-secondary', 'text-cavity-black');
+                btn.classList.remove('bg-surface-rack', 'text-text-chalk');
+            } else {
+                btn.classList.remove('is-active', 'bg-secondary', 'text-cavity-black');
+                btn.classList.add('bg-surface-rack', 'text-text-chalk');
+            }
+        });
+    }
+
+    const vinylScale = document.getElementById('sel_vinyl_scale');
+
+    if (scaleName && scaleName !== 'all') {
+        if (window.activeSynth) {
+            if (!window._originalPanoScales) {
+                window._originalPanoScales = {};
+                Object.keys(window.activeSynth).forEach(id => {
+                    if (window.activeSynth[id] && window.activeSynth[id].scale) {
+                        window._originalPanoScales[id] = window.activeSynth[id].scale;
+                    }
+                });
+            }
+            Object.keys(window.activeSynth).forEach(id => {
+                if (window.activeSynth[id]) {
+                    if (window._originalPanoScales[id] === undefined) {
+                        window._originalPanoScales[id] = window.activeSynth[id].scale;
+                    }
+                    if (window.activeSynth[id].scale !== scaleName) {
+                        window.activeSynth[id].scale = scaleName;
+                        if (typeof window.invalidatePanoJodelSequence === 'function') {
+                            window.invalidatePanoJodelSequence(id);
+                        }
+                    }
+                }
+            });
+        }
+        if (window.currentOpenPano) {
+            const openSel = document.getElementById(`sel_scale_${window.currentOpenPano.id}`);
+            if (openSel) openSel.value = scaleName;
+        }
+        if (vinylScale) {
+            if (window._originalVinylScale === null) {
+                window._originalVinylScale = vinylScale.value;
+            }
+            if (vinylScale.value !== scaleName) {
+                vinylScale.value = scaleName;
+                if (typeof window.invalidateVinylJodelSequence === 'function') {
+                    window.invalidateVinylJodelSequence();
+                }
+            }
+        }
+        if (typeof window.setTelemetryState === 'function') {
+            window.setTelemetryState(`STATUS: SCALE // ${scaleName.toUpperCase()}`);
+        }
+    } else if (scaleName === 'all') {
+        if (window._originalPanoScales && window.activeSynth) {
+            Object.keys(window._originalPanoScales).forEach(id => {
+                if (window.activeSynth[id] && window.activeSynth[id].scale !== window._originalPanoScales[id]) {
+                    window.activeSynth[id].scale = window._originalPanoScales[id];
+                    if (typeof window.invalidatePanoJodelSequence === 'function') {
+                        window.invalidatePanoJodelSequence(id);
+                    }
+                }
+            });
+            if (window.currentOpenPano && window.activeSynth[window.currentOpenPano.id]) {
+                const openSel = document.getElementById(`sel_scale_${window.currentOpenPano.id}`);
+                if (openSel) openSel.value = window.activeSynth[window.currentOpenPano.id].scale;
+            }
+            window._originalPanoScales = null;
+        }
+        if (window._originalVinylScale !== null && vinylScale) {
+            if (vinylScale.value !== window._originalVinylScale) {
+                vinylScale.value = window._originalVinylScale;
+                if (typeof window.invalidateVinylJodelSequence === 'function') {
+                    window.invalidateVinylJodelSequence();
+                }
+            }
+            window._originalVinylScale = null;
+        }
+        if (typeof window.setTelemetryState === 'function') {
+            window.setTelemetryState('STATUS: READY // CHIMERA JODEL');
+        }
+    }
+
+    if (typeof window.renderProfilesRack === 'function') {
+        window.renderProfilesRack();
+    }
+};
+
+window.renderHomeCarousel = function() {
+    const filtersEl = document.getElementById('home-carousel-filters');
+    const stripEl = document.getElementById('home-horizon-carousel');
+    if (!stripEl) return;
+
+    const allPanos = Array.isArray(window.panoramenDaten) ? window.panoramenDaten.filter(p => p && p.id) : [];
+    const tagSet = new Set();
+    allPanos.forEach(p => window.getPanoTags(p).forEach(tag => tagSet.add(tag)));
+    const tags = ['all', ...Array.from(tagSet).slice(0, 12)];
+
+    if (filtersEl) {
+        filtersEl.innerHTML = tags.map(tag => {
+            const isActive = window.quickFilterState.carouselTag === tag;
+            const cls = isActive
+                ? 'bg-primary-container text-cavity-black'
+                : 'bg-cavity-black text-text-chalk border border-border-hardware hover:border-primary-container';
+            const label = tag === 'all' ? 'ALLE' : escapeUiHtml(tag);
+            return `<button type="button" data-filter-tag="${escapeUiHtml(tag)}" class="px-2.5 py-1 ${cls} font-label-micro font-bold uppercase shadow-[1px_1px_0_#000] cursor-pointer shrink-0">${label}</button>`;
+        }).join('');
+
+        filtersEl.querySelectorAll('button[data-filter-tag]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                window.quickFilterState.carouselTag = btn.getAttribute('data-filter-tag') || 'all';
+                window.renderHomeCarousel();
+            });
+        });
+    }
+
+    const minElev = window.quickFilterState.elevationMin || 0;
+    const filtered = allPanos.filter(p => {
+        if (minElev > 0 && window.getPanoElevationMetric(p) < minElev) return false;
+        if (window.quickFilterState.carouselTag !== 'all') {
+            return window.getPanoTags(p).includes(window.quickFilterState.carouselTag);
+        }
+        return true;
+    });
+
+    if (filtered.length === 0) {
+        stripEl.innerHTML = `<div class="w-full bg-cavity-black border border-border-hardware p-4 flex items-center justify-center text-label-micro text-text-dim uppercase">KEINE PANORAMEN FÜR AKTIVEN FILTER</div>`;
+        return;
+    }
+
+    stripEl.innerHTML = filtered.map(pano => {
+        const cached = window.panoDataCache && window.panoDataCache[pano.id];
+        const kurve = window.extractKurveFromCache(cached);
+        const svgPath = window.buildHorizonSvgPath(kurve, 220, 44);
+        const safeTitle = escapeUiHtml(pano.titel || `Panorama ${pano.id}`);
+        const safeMeta = escapeUiHtml(`${pano.datum || '--'} // ${pano.kamera || (pano.scale || 'OPTICAL').toUpperCase()}`);
+        const thumbHtml = pano.bildUrl
+            ? `<img src="${escapeUiHtml(pano.bildUrl)}" alt="${safeTitle}" loading="lazy" class="w-full h-24 object-cover border-b border-border-hardware opacity-90 group-hover:opacity-100" onerror="this.style.display='none'" />`
+            : `<div class="w-full h-24 bg-surface-rack border-b border-border-hardware flex items-center justify-center text-[10px] text-text-dim uppercase">NO IMAGE</div>`;
+
+        return `
+        <article data-pano-id="${escapeUiHtml(String(pano.id))}" tabindex="0" role="button" aria-label="${safeTitle}" class="min-w-[235px] max-w-[250px] shrink-0 bg-cavity-black border border-border-hardware hover:border-primary-container focus:border-primary-container focus:outline-none flex flex-col cursor-pointer group shadow-[2px_2px_0_#0e0e0e]">
+            ${thumbHtml}
+            <div class="px-2.5 pt-2 pb-1 bg-surface-container-lowest border-b border-border-hardware">
+                <svg viewBox="0 0 220 44" preserveAspectRatio="none" class="w-full h-9">
+                    <path d="M0,38 L220,38" stroke="#2a2a2a" stroke-width="1" fill="none"></path>
+                    <path d="${svgPath}" stroke="#ff6600" stroke-width="1.8" fill="none"></path>
+                </svg>
+            </div>
+            <div class="p-2.5 flex items-center justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                    <div class="text-[11px] font-bold text-text-chalk uppercase truncate">${safeTitle}</div>
+                    <div class="text-[9px] text-text-dim uppercase truncate">${safeMeta}</div>
+                </div>
+                <button type="button" data-quick-play="${escapeUiHtml(String(pano.id))}" title="Play" aria-label="Play ${safeTitle}" class="w-8 h-8 shrink-0 bg-primary-container text-cavity-black font-bold text-xs flex items-center justify-center border border-cavity-black shadow-[1px_1px_0_#000] hover:bg-tertiary cursor-pointer">▶</button>
+            </div>
+        </article>`;
+    }).join('');
+
+    stripEl.querySelectorAll('article[data-pano-id]').forEach(card => {
+        const openCard = () => {
+            const id = card.getAttribute('data-pano-id');
+            const pano = allPanos.find(p => String(p.id) === String(id));
+            if (pano) window.openPanoModal(pano);
+        };
+        card.addEventListener('click', openCard);
+        card.addEventListener('keydown', ev => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                openCard();
+            }
+        });
+    });
+
+    stripEl.querySelectorAll('button[data-quick-play]').forEach(btn => {
+        btn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            const id = btn.getAttribute('data-quick-play');
+            window.playMultiPanorama(id, null, false);
+        });
+    });
+};
+
+window.updateProfilesHero = function(pano) {
+    const titleEl = document.getElementById('hero-title');
+    const metaEl = document.getElementById('hero-meta');
+    const svgEl = document.getElementById('hero-waveform-svg');
+    const metricsEl = document.getElementById('hero-metrics');
+    const btnAudition = document.getElementById('btn-hero-audition');
+    const btnLoadSynth = document.getElementById('btn-hero-load-synth');
+    if (!titleEl || !pano) return;
+
+    window.selectedProfilePanoId = pano.id;
+    const [lat, lng] = window.parsePanoCoords(pano);
+    const s = (window.activeSynth && window.activeSynth[pano.id]) || {};
+    const cached = window.panoDataCache && window.panoDataCache[pano.id];
+    const kurve = window.extractKurveFromCache(cached) || window.extractKurveFromCache(pano);
+
+    titleEl.innerText = pano.titel || `Panorama ${pano.id}`;
+    if (metaEl) {
+        metaEl.innerText = `${pano.datum || '--'} // ${pano.kamera || (pano.is_relief ? 'RELIEF' : 'OPTICAL')} // ${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
+    }
+    if (svgEl) {
+        const d = window.buildHorizonSvgPath(kurve, 320, 80);
+        svgEl.innerHTML = `<path d="M0,70 L320,70" fill="none" stroke="#353535" stroke-width="1"></path><path d="${d}" fill="none" stroke="#ff6600" stroke-width="2"></path>`;
+    }
+    if (metricsEl) {
+        const pointsStr = kurve ? `${kurve.length} PX` : '-- PX';
+        const pMetric = (s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4;
+        const vMetric = (s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2;
+        const pvStr = `${pMetric}P / ${vMetric}V`;
+        const coordStr = `${lat.toFixed(2)}°, ${lng.toFixed(2)}°`;
+        const engineStr = `${String(s.wave || 'darkpad').toUpperCase()} / ${String(s.scale || 'lydian').toUpperCase()}`;
+        metricsEl.innerHTML = `
+            <div class="bg-surface-hardware p-1.5 flex flex-col">
+                <span class="font-label-micro text-surface-container-highest uppercase">HORIZONT</span>
+                <span class="font-bold text-xs uppercase">${pointsStr}</span>
+            </div>
+            <div class="bg-surface-hardware p-1.5 flex flex-col">
+                <span class="font-label-micro text-surface-container-highest uppercase">PEAKS / TÄLER</span>
+                <span class="font-bold text-xs uppercase">${pvStr}</span>
+            </div>
+            <div class="bg-surface-hardware p-1.5 flex flex-col">
+                <span class="font-label-micro text-surface-container-highest uppercase">KOORDINATEN</span>
+                <span class="font-bold text-xs uppercase">${coordStr}</span>
+            </div>
+            <div class="bg-surface-hardware p-1.5 flex flex-col">
+                <span class="font-label-micro text-surface-container-highest uppercase">SYNTH // SCALE</span>
+                <span class="font-bold text-xs uppercase text-on-primary-fixed-variant truncate">${escapeUiHtml(engineStr)}</span>
+            </div>`;
+    }
+
+    if (btnAudition) {
+        const isAuditioningThis = String(window._heroAuditioningId) === String(pano.id);
+        btnAudition.innerHTML = isAuditioningThis
+            ? '<span class="material-symbols-outlined text-[16px]">stop</span><span>STOP</span>'
+            : '<span class="material-symbols-outlined text-[16px]">play_arrow</span><span>AUDITION</span>';
+        btnAudition.onclick = () => {
+            if (String(window._heroAuditioningId) === String(pano.id)) {
+                window._heroAuditioningId = null;
+                if (typeof window.stopAllAudio === 'function') window.stopAllAudio();
+                window.updateProfilesHero(pano);
+            } else {
+                window.playMultiPanorama(pano.id, null, false);
+                window._heroAuditioningId = pano.id;
+                window.updateProfilesHero(pano);
+            }
+        };
+    }
+
+    if (btnLoadSynth) {
+        btnLoadSynth.onclick = () => {
+            window.openPanoModal(pano);
+        };
+    }
+};
+
+window.renderProfilesRack = function() {
+    const filterBar = document.getElementById('profiles-filter-bar');
+    const listEl = document.getElementById('profiles-list');
+    const badgeEl = document.getElementById('profiles-count-badge');
+    if (!listEl) return;
+
+    const allPanos = Array.isArray(window.panoramenDaten) ? window.panoramenDaten.filter(p => p && p.id) : [];
+    const tagSet = new Set();
+    allPanos.forEach(p => window.getPanoTags(p).forEach(tag => tagSet.add(tag)));
+    const tags = ['all', ...Array.from(tagSet).slice(0, 12)];
+
+    if (filterBar) {
+        filterBar.innerHTML = tags.map(tag => {
+            const isActive = window.quickFilterState.profileTag === tag;
+            const cls = isActive
+                ? 'bg-primary-container text-cavity-black'
+                : 'bg-cavity-black text-text-chalk border border-border-hardware hover:border-primary-container';
+            const label = tag === 'all' ? 'ALLE' : escapeUiHtml(tag);
+            return `<button type="button" data-filter-tag="${escapeUiHtml(tag)}" class="px-3 py-1.5 ${cls} font-label-micro font-bold uppercase shadow-[2px_2px_0_#000] cursor-pointer shrink-0">${label}</button>`;
+        }).join('');
+
+        filterBar.querySelectorAll('button[data-filter-tag]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                window.quickFilterState.profileTag = btn.getAttribute('data-filter-tag') || 'all';
+                window.renderProfilesRack();
+            });
+        });
+    }
+
+    const q = (window.quickFilterState.profileSearch || '').trim().toLowerCase();
+    const minElev = window.quickFilterState.elevationMin || 0;
+    const sortBy = window.quickFilterState.profileSort || 'id';
+
+    let filtered = allPanos.filter(p => {
+        if (minElev > 0 && window.getPanoElevationMetric(p) < minElev) return false;
+        if (window.quickFilterState.profileTag !== 'all') {
+            if (!window.getPanoTags(p).includes(window.quickFilterState.profileTag)) return false;
+        }
+        if (q) {
+            const hay = `${p.id} ${p.titel || ''} ${p.kamera || ''} ${p.comment || ''} ${p.position || ''} ${p.scale || ''} ${p.wave || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    });
+
+    filtered.sort((a, b) => {
+        if (sortBy === 'titel') return String(a.titel || '').localeCompare(String(b.titel || ''));
+        if (sortBy === 'datum') return String(b.datum || '').localeCompare(String(a.datum || ''));
+        if (sortBy === 'elevation') return window.getPanoElevationMetric(b) - window.getPanoElevationMetric(a);
+        return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0);
+    });
+
+    if (badgeEl) {
+        badgeEl.innerText = `${String(filtered.length).padStart(2, '0')} PROFILES`;
+    }
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="col-span-full bg-surface-rack border border-border-hardware p-6 text-center text-label-micro text-text-dim uppercase">KEINE KLANGPROFILE GEFUNDEN</div>`;
+        return;
+    }
+
+    const heroTarget = filtered.find(p => String(p.id) === String(window.selectedProfilePanoId)) || filtered[0];
+    window.updateProfilesHero(heroTarget);
+
+    listEl.innerHTML = filtered.map(pano => {
+        const isSelected = String(pano.id) === String(window.selectedProfilePanoId);
+        const cached = window.panoDataCache && window.panoDataCache[pano.id];
+        const kurve = window.extractKurveFromCache(cached);
+        const svgPath = window.buildHorizonSvgPath(kurve, 260, 48);
+        const s = (window.activeSynth && window.activeSynth[pano.id]) || {};
+        const [lat, lng] = window.parsePanoCoords(pano);
+        const borderCls = isSelected ? 'border-primary-container' : 'border-border-hardware hover:border-primary-container';
+        const safeTitle = escapeUiHtml(pano.titel || `Panorama ${pano.id}`);
+
+        return `
+        <article data-profile-id="${escapeUiHtml(String(pano.id))}" tabindex="0" role="button" aria-label="${safeTitle}" class="bg-surface-rack border ${borderCls} focus:border-primary-container focus:outline-none p-3 flex flex-col gap-2.5 shadow-[3px_3px_0_#0e0e0e] cursor-pointer">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="font-label-micro text-primary-container uppercase">#${escapeUiHtml(String(pano.id))} // ${escapeUiHtml(String(s.scale || 'lydian').toUpperCase())}</div>
+                    <h3 class="font-headline-sm text-text-chalk uppercase truncate">${safeTitle}</h3>
+                    <div class="text-[10px] text-text-dim uppercase truncate">${escapeUiHtml(pano.datum || '--')} · ${lat.toFixed(2)}°, ${lng.toFixed(2)}°</div>
+                </div>
+                ${pano.bildUrl ? `<img src="${escapeUiHtml(pano.bildUrl)}" alt="${safeTitle}" loading="lazy" class="w-16 h-12 object-cover border border-border-hardware shrink-0" onerror="this.style.display='none'" />` : ''}
+            </div>
+            <div class="bg-cavity-black border border-border-hardware px-2 py-1.5">
+                <svg viewBox="0 0 260 48" preserveAspectRatio="none" class="w-full h-10">
+                    <path d="M0,42 L260,42" stroke="#2a2a2a" stroke-width="1" fill="none"></path>
+                    <path d="${svgPath}" stroke="#ff6600" stroke-width="1.8" fill="none"></path>
+                </svg>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+                <span class="text-[9px] text-secondary uppercase">${escapeUiHtml(String(s.wave || 'darkpad').toUpperCase())} · ${(s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4}P/${(s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2}V</span>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" data-profile-play="${escapeUiHtml(String(pano.id))}" aria-label="Play ${safeTitle}" class="px-2.5 py-1 bg-cavity-black border border-border-hardware text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">▶ PLAY</button>
+                    <button type="button" data-profile-load="${escapeUiHtml(String(pano.id))}" aria-label="Load ${safeTitle} in Synth" class="px-2.5 py-1 bg-primary-container text-cavity-black border border-cavity-black font-label-micro font-bold uppercase cursor-pointer">SYNTH</button>
+                </div>
+            </div>
+        </article>`;
+    }).join('');
+
+    listEl.querySelectorAll('article[data-profile-id]').forEach(card => {
+        const selectCard = () => {
+            const id = card.getAttribute('data-profile-id');
+            const pano = filtered.find(p => String(p.id) === String(id));
+            if (pano) {
+                window.updateProfilesHero(pano);
+                listEl.querySelectorAll('article[data-profile-id]').forEach(c => {
+                    const m = c.getAttribute('data-profile-id') === id;
+                    c.classList.toggle('border-primary-container', m);
+                    c.classList.toggle('border-border-hardware', !m);
+                });
+            }
+        };
+        card.addEventListener('click', selectCard);
+        card.addEventListener('keydown', ev => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                selectCard();
+            }
+        });
+    });
+
+    listEl.querySelectorAll('button[data-profile-play]').forEach(btn => {
+        btn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            const id = btn.getAttribute('data-profile-play');
+            const pano = filtered.find(p => String(p.id) === String(id));
+            if (pano) window.updateProfilesHero(pano);
+            window.playMultiPanorama(id, null, false);
+        });
+    });
+
+    listEl.querySelectorAll('button[data-profile-load]').forEach(btn => {
+        btn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            const id = btn.getAttribute('data-profile-load');
+            const pano = filtered.find(p => String(p.id) === String(id));
+            if (pano) window.openPanoModal(pano);
+        });
+    });
+};
+
+window.prefetchContourCurves = async function(panos) {
+    if (!Array.isArray(panos)) return;
+    let updated = false;
+    for (const pano of panos) {
+        if (!pano || !pano.id || window.panoDataCache[pano.id]) continue;
+        const url = pano.arrayUrl || pano.array_url;
+        if (typeof url === 'string' && !url.trim().startsWith('{') && !url.trim().startsWith('[')) {
+            try {
+                const res = await fetch(url);
+                if (res.ok) {
+                    window.panoDataCache[pano.id] = await res.json();
+                    updated = true;
+                }
+            } catch (_) {}
+        }
+    }
+    if (updated) {
+        window.renderHomeCarousel();
+        if (window.currentAppTab === 'profiles') {
+            window.renderProfilesRack();
+        } else if (window.selectedProfilePanoId) {
+            const p = panos.find(item => String(item.id) === String(window.selectedProfilePanoId));
+            if (p) window.updateProfilesHero(p);
+        }
+    }
+};
+
+window.onPanoramasUpdated = function(data) {
+    const panos = Array.isArray(data) ? data : (window.panoramenDaten || []);
+    window.refreshMapMarkersFromFilter();
+    window.renderHomeCarousel();
+    window.renderProfilesRack();
+    if (panos.length > 0 && typeof window.prefetchContourCurves === 'function') {
+        void window.prefetchContourCurves(panos);
+    }
+};
+
 // --- START SETUP ---
 document.addEventListener("DOMContentLoaded", async () => {
     // 0. Auf Übersetzungen warten
@@ -1751,13 +2557,115 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (typeof window.updateUserNameDisplay === 'function') {
         window.updateUserNameDisplay();
     }
-    
-    // 2. Panoramen aus Supabase-Datenbank abrufen und Karte füllen
+
+    // 2. Hardware Controls & Export Buttons verdrahten
+    const btnRpm = document.getElementById('btn-rpm-toggle');
+    if (btnRpm) {
+        btnRpm.addEventListener('click', window.toggleVinylRpmPreset);
+        const speedInput = document.getElementById('range_vinyl_speed');
+        if (speedInput) window.syncRpmToggleLabel(speedInput.value);
+    }
+
+    const btnRecDub = document.getElementById('btn-rec-dub');
+    if (btnRecDub) {
+        btnRecDub.addEventListener('click', () => {
+            if (typeof window.toggleRecDub === 'function') window.toggleRecDub();
+        });
+    }
+
+    const btnVinylWav = document.getElementById('btn-vinyl-export-wav');
+    if (btnVinylWav) {
+        btnVinylWav.addEventListener('click', () => {
+            if (typeof window.exportVinylWav === 'function') window.exportVinylWav();
+        });
+    }
+
+    const btnVinylMid = document.getElementById('btn-vinyl-export-mid');
+    if (btnVinylMid) {
+        btnVinylMid.addEventListener('click', () => {
+            if (typeof window.exportVinylMidi === 'function') window.exportVinylMidi();
+        });
+    }
+
+    const btnProfilesWav = document.getElementById('btn-profiles-export-wav');
+    if (btnProfilesWav) {
+        btnProfilesWav.addEventListener('click', () => {
+            if (typeof window.exportActiveSelectionWav === 'function') window.exportActiveSelectionWav();
+        });
+    }
+
+    const btnProfilesMid = document.getElementById('btn-profiles-export-mid');
+    if (btnProfilesMid) {
+        btnProfilesMid.addEventListener('click', () => {
+            if (typeof window.exportActiveSelectionMidi === 'function') window.exportActiveSelectionMidi();
+        });
+    }
+
+    // Quick Tone Matrix wiring
+    const elevSlider = document.getElementById('quick-elevation-cutoff');
+    const elevVal = document.getElementById('quick-elevation-val');
+    if (elevSlider) {
+        elevSlider.addEventListener('input', () => {
+            const val = parseInt(elevSlider.value, 10) || 0;
+            window.quickFilterState.elevationMin = val;
+            if (elevVal) elevVal.innerText = val === 0 ? 'ALLE' : `≥ ${val}M`;
+            window.refreshMapMarkersFromFilter();
+            window.renderHomeCarousel();
+            window.renderProfilesRack();
+        });
+    }
+
+    const scaleBtns = document.getElementById('quick-scale-buttons');
+    if (scaleBtns) {
+        scaleBtns.querySelectorAll('[data-scale]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                window.applyQuickScale(btn.getAttribute('data-scale') || 'all');
+            });
+        });
+    }
+
+    // Profiles Search & Sort wiring
+    const profSearch = document.getElementById('profiles-search');
+    if (profSearch) {
+        profSearch.addEventListener('input', () => {
+            window.quickFilterState.profileSearch = profSearch.value || '';
+            window.renderProfilesRack();
+        });
+    }
+
+    const profSort = document.getElementById('profiles-sort');
+    if (profSort) {
+        profSort.addEventListener('change', () => {
+            window.quickFilterState.profileSort = profSort.value || 'id';
+            window.renderProfilesRack();
+        });
+    }
+
+    // Escape key handling for modals / overlays / relief scanner
+    document.addEventListener('keydown', ev => {
+        if (ev.key !== 'Escape') return;
+        const infoM = document.getElementById('modal-projekt-info');
+        if (infoM && infoM.style.display !== 'none') { window.closeInfoModal(); return; }
+        const contactM = document.getElementById('modal-kontakt');
+        if (contactM && contactM.style.display !== 'none') { window.closeContactModal(); return; }
+        const lb = document.getElementById('lightbox');
+        if (lb && lb.style.display !== 'none' && lb.style.display !== '') { lb.style.display = 'none'; return; }
+        const mapOverlay = document.getElementById('map-overlay-fullscreen');
+        if (mapOverlay && mapOverlay.style.display !== 'none' && mapOverlay.style.display !== '') { window.closeMapOverlay(); return; }
+        if (window.reliefState && window.reliefState > 0 && typeof window.cancelReliefScan === 'function') {
+            window.cancelReliefScan();
+        }
+    });
+
+    // 3. Initiale GPS-Koordinaten Telemetrie setzen
+    window.updateCoordTelemetry(46.8182, 8.2275);
+
+    // 4. Panoramen aus Supabase-Datenbank abrufen und Karte + Carousel + Profiles füllen
     if (typeof window.loadPanoramas === 'function') {
         window.loadPanoramas();
     }
 
-    // 3. Supabase Realtime für Live-Aktualisierungen initialisieren
+    // 5. Supabase Realtime für Live-Aktualisierungen initialisieren
     if (typeof window.initAppRealtime === 'function') {
         window.initAppRealtime();
     }

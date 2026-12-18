@@ -1,6 +1,7 @@
 // audio.js - Web Audio API und Synthese
 
 window.activeOscillators = [];
+window.activeJodelOscillators = [];
 window.audioTimeouts = [];
 window.audioIntervals = [];
 
@@ -26,6 +27,18 @@ function generateScale(scaleName, octaves) {
     }
     return freqs;
 }
+window.generateScale = generateScale;
+
+window.setTelemetryState = function(statusText, engineText) {
+    const statusEl = document.getElementById('telemetry-status');
+    if (statusEl && statusText) {
+        statusEl.innerText = statusText;
+    }
+    const engineEl = document.getElementById('telemetry-engine');
+    if (engineEl && engineText) {
+        engineEl.innerText = engineText;
+    }
+};
 
 
 window.findeSchnittpunkte = function(kurve, numLines, maxHoehe) {
@@ -155,8 +168,16 @@ window.getAudioCtx = function() {
 
         window.masterCompressor.connect(window.masterGain);
         window.masterGain.connect(window.audioCtx.destination);
+        if (typeof window.onMasterGainReady === 'function') {
+            try { window.onMasterGainReady(window.masterGain, window.audioCtx); } catch (_) {}
+        }
     }
     return window.audioCtx;
+};
+
+window.getMasterTapNode = function() {
+    window.getAudioCtx();
+    return window.masterGain || null;
 };
 
 window.unlockAudioSynchronously = function(explicitVolume) {
@@ -190,20 +211,21 @@ window.stopAllAudio = function() {
         window.activeOscillators = [];
     }
 
-    if (window.activeAiOscillators) {
-        window.activeAiOscillators.forEach(osc => {
+    if (window.activeJodelOscillators) {
+        window.activeJodelOscillators.forEach(osc => {
             try {
                 osc.stop();
                 osc.disconnect();
             } catch (e) {}
         });
-        window.activeAiOscillators = [];
+        window.activeJodelOscillators = [];
     }
 
     if (window.vinylAudioState) {
         try {
             if (window.vinylAudioState.osc) { window.vinylAudioState.osc.stop(); window.vinylAudioState.osc.disconnect(); }
             if (window.vinylAudioState.osc2) { window.vinylAudioState.osc2.stop(); window.vinylAudioState.osc2.disconnect(); }
+            if (window.vinylAudioState.osc3) { window.vinylAudioState.osc3.stop(); window.vinylAudioState.osc3.disconnect(); }
             if (window.vinylAudioState.noise) { window.vinylAudioState.noise.stop(); window.vinylAudioState.noise.disconnect(); }
             if (window.vinylAudioState.stopTimeoutId) { clearTimeout(window.vinylAudioState.stopTimeoutId); window.vinylAudioState.stopTimeoutId = null; }
         } catch(e) {}
@@ -219,9 +241,9 @@ window.stopAllAudio = function() {
         window.audioIntervals = [];
     }
 
-    if (window._vinylAiSpeedTimer) {
-        clearTimeout(window._vinylAiSpeedTimer);
-        window._vinylAiSpeedTimer = null;
+    if (window._vinylJodelSpeedTimer) {
+        clearTimeout(window._vinylJodelSpeedTimer);
+        window._vinylJodelSpeedTimer = null;
     }
 
     if (window.WarmSynthEngine && typeof window.WarmSynthEngine.stop === 'function') {
@@ -236,7 +258,7 @@ window.stopAllAudio = function() {
         try { window.stopAllAnatomyViews(); } catch (e) {}
     }
 
-    document.querySelectorAll('[id^="btn-ai-play-"]').forEach(btn => {
+    document.querySelectorAll('[id^="btn-jodel-play-"], #btn-jodel-play').forEach(btn => {
         btn.style.background = '';
         btn.style.color = '';
     });
@@ -245,6 +267,18 @@ window.stopAllAudio = function() {
 
     if (typeof window.stopVinylRotation === 'function') {
         window.stopVinylRotation();
+    }
+
+    if (window.midiOutput && typeof window.midiOutput.clear === 'function') {
+        try { window.midiOutput.clear(); } catch (e) {}
+    }
+
+    if (typeof window.setTelemetryState === 'function') {
+        window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+    }
+
+    if (typeof window.onAudioPlaybackReset === 'function') {
+        try { window.onAudioPlaybackReset(); } catch (e) {}
     }
 };
 
@@ -283,7 +317,7 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
                     : daten.kurve_y_array;
                 const ys = parsed.map(pt => (typeof pt === 'number'
                     ? pt
-                    : (Number.isFinite(pt && pt.rawY) ? pt.rawY : Number((pt && pt.y) || 0))));
+                    : ((pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) ? Number(pt.y) : Number((pt && pt.rawY) || 0))));
                 return { bild_breite: ys.length, bild_hoehe: Math.max(...ys, 1), kurve_y: ys };
             })()
             : daten;
@@ -294,16 +328,18 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
             let checkedBoxes = document.querySelectorAll(`#preset-list-${panoId} .preset-cb:checked`);
             if (checkedBoxes.length === 0) { alert(t.alert_load_empty || "Bitte markiere mindestens ein Preset!"); return; }
             
+            const intOr = (v, fb) => (v !== undefined && v !== null && v !== '' && !Number.isNaN(parseInt(v, 10))) ? parseInt(v, 10) : fb;
+            const floatOr = (v, fb) => (v !== undefined && v !== null && v !== '' && Number.isFinite(parseFloat(v))) ? parseFloat(v) : fb;
             checkedBoxes.forEach(cb => {
                 let p = window.currentPresets.find(pr => String(pr.preset_id) === String(cb.value));
                 if(p) {
                     synthsToPlay.push({
-                        peaks: parseInt(p.peaks) || 4, valleys: parseInt(p.valleys) || 2, spacing: parseInt(p.spacing) || 35,
-                        sensibilitaet: parseInt(p.sensibilitaet) || 0, mode: p.mode ? String(p.mode).trim().toLowerCase() : 'chord', 
-                        scale: p.scale ? String(p.scale).trim().toLowerCase() : 'lydian', oktaven: parseInt(p.oktaven) || 3, 
-                        range: parseInt(p.range) || 100, wave: p.wave ? String(p.wave).trim().toLowerCase() : 'darkpad',
-                        volume: parseFloat(p.volume) || 0.2, duration: parseFloat(p.duration) || 5.0, attack: parseFloat(p.attack) || 1.0, 
-                        release: parseFloat(p.release) || 2.0, echo: parseFloat(p.echo) || 0.3
+                        peaks: intOr(p.peaks, 4), valleys: intOr(p.valleys, 2), spacing: intOr(p.spacing, 35),
+                        sensibilitaet: intOr(p.sensibilitaet, 0), mode: p.mode ? String(p.mode).trim().toLowerCase() : 'chord', 
+                        scale: p.scale ? String(p.scale).trim().toLowerCase() : 'lydian', oktaven: intOr(p.oktaven, 3), 
+                        range: intOr(p.range, 100), wave: p.wave ? String(p.wave).trim().toLowerCase() : 'darkpad',
+                        volume: floatOr(p.volume, 0.2), duration: floatOr(p.duration, 5.0), attack: floatOr(p.attack, 1.0), 
+                        release: floatOr(p.release, 2.0), echo: floatOr(p.echo, 0.3)
                     });
                 }
             });
@@ -325,6 +361,9 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
 
         const now = actx.currentTime;
         let playedCount = 0;
+        let maxNoteEndTime = now;
+        let usesWarmPaper = false;
+        let usesClassicSynth = false;
 
         const activeMasterVol = window.syncMasterGain(
             synthsToPlay[0] ? synthsToPlay[0].volume : undefined
@@ -334,10 +373,22 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
         for (const s of synthsToPlay) {
             if (!s) continue;
             if (s.wave === 'warm_paper' && window.WarmSynthEngine && typeof window.WarmSynthEngine.play === 'function') {
-                await window.WarmSynthEngine.play(playDaten, s, { skipStop: true });
+                usesWarmPaper = true;
+                await window.WarmSynthEngine.play(playDaten, s, {
+                    skipStop: true,
+                    onComplete: () => {
+                        if (typeof window.setTelemetryState === 'function') {
+                            window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+                        }
+                        if (typeof window.onAudioPlaybackComplete === 'function') {
+                            try { window.onAudioPlaybackComplete(); } catch (_) {}
+                        }
+                    }
+                });
                 playedCount++;
                 continue;
             }
+            usesClassicSynth = true;
 
             const tonleiter = generateScale(s.scale, s.oktaven);
             const topGipfel = window.findePunkte(playDaten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
@@ -430,7 +481,8 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
                     // BufferSourceNodes haben eine ähnliche API wie Oszillatoren
                     oscs.push(noiseNode);
                 } else {
-                    let osc = actx.createOscillator(); osc.type = s.wave; osc.frequency.value = freq;
+                    const safeWave = ['sine', 'triangle', 'sawtooth', 'square'].includes(s.wave) ? s.wave : 'sine';
+                    let osc = actx.createOscillator(); osc.type = safeWave; osc.frequency.value = freq;
                     osc.connect(masterGain); oscs.push(osc);
                 }
 
@@ -439,16 +491,35 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
                     o.stop(t3 + 0.2);
                     window.activeOscillators.push(o);
                 });
+                if (t3 + 0.2 > maxNoteEndTime) maxNoteEndTime = t3 + 0.2;
             });
         }
 
-        if (playedCount === 0) alert(t.alert_no_points || "Mit diesen Einstellungen wurden keine Punkte gefunden!");
+        if (playedCount === 0) {
+            alert(t.alert_no_points || "Mit diesen Einstellungen wurden keine Punkte gefunden!");
+        } else if (typeof window.setTelemetryState === 'function') {
+            if (usesWarmPaper && !usesClassicSynth) {
+                window.setTelemetryState('STATUS: PLAYING // WARM PAPER', 'ENGINE: WARM PAPER');
+            } else {
+                window.setTelemetryState('STATUS: PLAYING // CLASSIC SYNTH', 'ENGINE: CLASSIC SYNTH');
+                const finishMs = Math.max(250, (maxNoteEndTime - now + (maxEcho > 0 ? 1.0 : 0.2)) * 1000);
+                const endTimer = setTimeout(() => {
+                    if (typeof window.setTelemetryState === 'function') {
+                        window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+                    }
+                    if (typeof window.onAudioPlaybackComplete === 'function') {
+                        try { window.onAudioPlaybackComplete(); } catch (_) {}
+                    }
+                }, finishMs);
+                window.audioTimeouts.push(endTimer);
+            }
+        }
 
     } catch (e) { alert((t.alert_audio_error || "Audio-Fehler: ") + e.message); }
 };
 
 
-window.playAiPanoAudio = async function(panoId) {
+window.playJodelPanoAudio = async function(panoId) {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     if (!window.ChimeraJodelBridge) {
         alert("Chimera Vocal-Engine ist nicht geladen.");
@@ -456,18 +527,36 @@ window.playAiPanoAudio = async function(panoId) {
     }
 
     const actx = window.unlockAudioSynchronously(
-        window.activeSynth && window.activeSynth[panoId] ? window.activeSynth[panoId].volume : undefined
+        window.activeSynth && window.activeSynth[panoId]
+            ? Math.max(0.45, parseFloat(window.activeSynth[panoId].volume) || 0.45)
+            : 0.7
     );
-    console.log('[Audio] State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
+    console.log('[Audio] Chimera Pano State:', actx.state, 'MasterGain:', window.masterGain ? window.masterGain.gain.value : null);
 
-    let sequence = window.panoAiSequences ? window.panoAiSequences[panoId] : null;
+    let sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
     if (!sequence || sequence.engine !== 'chimera') {
-        if (window.panoDataCache && window.panoDataCache[panoId] && typeof window.aiComposePano === 'function') {
-            await window.aiComposePano(panoId);
-            sequence = window.panoAiSequences ? window.panoAiSequences[panoId] : null;
+        if (!window.panoDataCache[panoId] && window.panoramenDaten) {
+            const panoObj = window.panoramenDaten.find(p => String(p.id) === String(panoId));
+            const rawUrl = panoObj && (panoObj.arrayUrl || panoObj.array_url);
+            if (rawUrl) {
+                try {
+                    if (typeof rawUrl === 'string' && (rawUrl.trim().startsWith('{') || rawUrl.trim().startsWith('['))) {
+                        window.panoDataCache[panoId] = JSON.parse(rawUrl);
+                    } else if (typeof rawUrl === 'object') {
+                        window.panoDataCache[panoId] = rawUrl;
+                    } else {
+                        const r = await fetch(rawUrl);
+                        if (r.ok) window.panoDataCache[panoId] = await r.json();
+                    }
+                } catch (e) { console.warn('[Chimera] Contour fetch fallback error:', e); }
+            }
+        }
+        if (window.panoDataCache && window.panoDataCache[panoId] && typeof window.jodelComposePano === 'function') {
+            await window.jodelComposePano(panoId);
+            sequence = window.panoJodelSequences ? window.panoJodelSequences[panoId] : null;
         }
         if (!sequence || sequence.engine !== 'chimera') {
-            if (window.panoAiSequences) window.panoAiSequences[panoId] = null;
+            if (window.panoJodelSequences) window.panoJodelSequences[panoId] = null;
             alert(t.alert_gen_ai_comp_first || "Bitte klicke zuerst auf das Berg-Symbol (Jodel generieren), um die Jodel-Stimme zu berechnen.");
             return;
         }
@@ -478,10 +567,13 @@ window.playAiPanoAudio = async function(panoId) {
         window.ChimeraJodelBridge.unlockAudio();
     }
 
-    const btnPlay = document.getElementById(`btn-ai-play-${panoId}`);
+    const btnPlay = document.getElementById(`btn-jodel-play-${panoId}`);
     if (btnPlay) {
         btnPlay.style.background = '#FF6600';
         btnPlay.style.color = '#1a1a1a';
+    }
+    if (typeof window.setTelemetryState === 'function') {
+        window.setTelemetryState('STATUS: PLAYING // CHIMERA JODEL', 'ENGINE: CHIMERA JODEL');
     }
 
     if (typeof window.startPanoAnatomyView === 'function') {
@@ -501,13 +593,19 @@ window.playAiPanoAudio = async function(panoId) {
                     btnPlay.style.background = '';
                     btnPlay.style.color = '';
                 }
+                if (typeof window.setTelemetryState === 'function') {
+                    window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+                }
             }
         });
     } catch (e) {
-        console.error("Chimera AI Pano Playback Fehler:", e);
+        console.error("Chimera Jodel Pano Playback Fehler:", e);
         if (btnPlay) {
             btnPlay.style.background = '';
             btnPlay.style.color = '';
+        }
+        if (typeof window.setTelemetryState === 'function') {
+            window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
         }
         alert((t.alert_audio_error || "Audio-Fehler: ") + e.message);
     }
@@ -548,6 +646,9 @@ window.playVinylAudio = async function(vinylArray) {
             synthSettings: synthSettings,
             getVinylDuration: getVinylDuration
         };
+        if (typeof window.setTelemetryState === 'function') {
+            window.setTelemetryState('STATUS: PLAYING // WARM PAPER', 'ENGINE: WARM PAPER');
+        }
         await window.WarmSynthEngine.playVinyl(vinylArray, synthSettings, {
             rpm: rpm,
             getVinylDuration: getVinylDuration,
@@ -596,9 +697,26 @@ window.playVinylAudio = async function(vinylArray) {
     const panner = actx.createStereoPanner();
     let filter = null;
     let osc2 = null;
+    let osc3 = null;
     let noise = null;
 
-    if (synthSettings.wave === 'darkpad') {
+    if (synthSettings.wave === 'organ') {
+        osc.type = 'sine';
+        const gFund = actx.createGain(); gFund.gain.value = 1.0;
+        osc.connect(gFund); gFund.connect(gain);
+
+        osc3 = actx.createOscillator();
+        osc3.type = 'sine';
+        const gSub = actx.createGain(); gSub.gain.value = 0.6;
+        osc3.connect(gSub); gSub.connect(gain);
+        window.activeOscillators.push(osc3);
+
+        osc2 = actx.createOscillator();
+        osc2.type = 'triangle';
+        const gOct = actx.createGain(); gOct.gain.value = 0.4;
+        osc2.connect(gOct); gOct.connect(gain);
+        window.activeOscillators.push(osc2);
+    } else if (synthSettings.wave === 'darkpad') {
         osc.type = 'sawtooth';
         filter = actx.createBiquadFilter();
         filter.type = 'lowpass'; filter.frequency.value = 800;
@@ -630,7 +748,10 @@ window.playVinylAudio = async function(vinylArray) {
         window.activeOscillators.push(osc2);
         osc.connect(gain);
     } else {
-        osc.type = synthSettings.wave || 'sine';
+        const safeWave = ['sine', 'triangle', 'sawtooth', 'square'].includes(synthSettings.wave)
+            ? synthSettings.wave
+            : 'sine';
+        osc.type = safeWave;
         osc.connect(gain);
     }
 
@@ -655,6 +776,7 @@ window.playVinylAudio = async function(vinylArray) {
         gain,
         osc,
         osc2,
+        osc3,
         noise,
         filter,
         panner,
@@ -678,14 +800,20 @@ window.playVinylAudio = async function(vinylArray) {
     if (osc2) {
         osc2.start(startTime);
     }
+    if (osc3) {
+        osc3.start(startTime);
+    }
     if (noise) {
         noise.start(startTime);
+    }
+    if (typeof window.setTelemetryState === 'function') {
+        window.setTelemetryState('STATUS: PLAYING // CLASSIC SYNTH', 'ENGINE: CLASSIC SYNTH');
     }
 };
 
 window.scheduleVinylAudioEvents = function(rpm, scheduleFromTime) {
     let state = window.vinylAudioState;
-    if (!state || state.isAi) return;
+    if (!state || state.isJodel) return;
 
     let actx = state.actx;
     let totalTime = state.getVinylDuration(rpm);
@@ -701,6 +829,7 @@ window.scheduleVinylAudioEvents = function(rpm, scheduleFromTime) {
     if (state.filter) state.filter.frequency.cancelScheduledValues(now);
     state.osc.frequency.cancelScheduledValues(now);
     if (state.osc2) state.osc2.frequency.cancelScheduledValues(now);
+    if (state.osc3) state.osc3.frequency.cancelScheduledValues(now);
     state.gain.gain.cancelScheduledValues(now);
 
     // We only want to update the timeout if it exists
@@ -736,10 +865,15 @@ window.scheduleVinylAudioEvents = function(rpm, scheduleFromTime) {
             state.filter.frequency.setValueAtTime(freq, noteStartTime);
         } else {
             state.osc.frequency.setValueAtTime(freq, noteStartTime);
-            if (state.osc2 && state.synthSettings.wave === 'chime') {
+            if (state.osc2 && state.synthSettings.wave === 'organ') {
+                state.osc2.frequency.setValueAtTime(freq * 2, noteStartTime);
+            } else if (state.osc2 && state.synthSettings.wave === 'chime') {
                 state.osc2.frequency.setValueAtTime(freq * 2.01, noteStartTime);
             } else if (state.osc2 && state.synthSettings.wave === 'detuned_saw') {
                 state.osc2.frequency.setValueAtTime(freq * 1.02, noteStartTime);
+            }
+            if (state.osc3 && state.synthSettings.wave === 'organ') {
+                state.osc3.frequency.setValueAtTime(freq / 2, noteStartTime);
             }
         }
 
@@ -767,6 +901,7 @@ window.scheduleVinylAudioEvents = function(rpm, scheduleFromTime) {
     try {
         state.osc.stop(endTime);
         if (state.osc2) state.osc2.stop(endTime);
+        if (state.osc3) state.osc3.stop(endTime);
         if (state.noise) state.noise.stop(endTime);
     } catch(e) {
         // May throw if already stopped
@@ -793,15 +928,15 @@ window.updateVinylAudioSpeed = function(newRPM) {
     if (!window.vinylAudioState) return;
     if (window.vinylAudioState.isWarmPaper && window.WarmSynthEngine && typeof window.WarmSynthEngine.updateVinylSpeed === 'function') {
         window.WarmSynthEngine.updateVinylSpeed(newRPM);
-    } else if (window.vinylAudioState.isAi && window.vinylAiSequence && window.ChimeraJodelBridge) {
-        clearTimeout(window._vinylAiSpeedTimer);
-        window._vinylAiSpeedTimer = setTimeout(() => {
-            if (!window.vinylIsPlaying || !window.vinylAudioState || !window.vinylAudioState.isAi || !window.vinylAiSequence) return;
+    } else if (window.vinylAudioState.isJodel && window.vinylJodelSequence && window.ChimeraJodelBridge) {
+        clearTimeout(window._vinylJodelSpeedTimer);
+        window._vinylJodelSpeedTimer = setTimeout(() => {
+            if (!window.vinylIsPlaying || !window.vinylAudioState || !window.vinylAudioState.isJodel || !window.vinylJodelSequence) return;
             const rpm = Math.max(1, parseFloat(newRPM) || 33);
             const progress = (typeof window.vinylProgress !== 'undefined') ? window.vinylProgress : 0;
-            const startOffsetSec = progress * (window.vinylAiSequence.totalTime || 36);
+            const startOffsetSec = progress * (window.vinylJodelSequence.totalTime || 36);
             const voiceVal = parseFloat(document.getElementById('range_vinyl_voice')?.value ?? 0.25);
-            window.ChimeraJodelBridge.playPlan(window.vinylAiSequence, {
+            window.ChimeraJodelBridge.playPlan(window.vinylJodelSequence, {
                 speedMultiplier: rpm / 33.0,
                 startOffsetSec,
                 body: { female: voiceVal, child: 0 }
@@ -810,11 +945,19 @@ window.updateVinylAudioSpeed = function(newRPM) {
                     if (typeof window.stopVinylRotation === 'function') window.stopVinylRotation();
                     if (typeof window.stopAllAnatomyViews === 'function') window.stopAllAnatomyViews();
                     window.vinylIsPlaying = false;
-                    window.isPlayingAiVinyl = false;
+                    window.isPlayingJodelVinyl = false;
+                    const btnJodelPlay = document.getElementById('btn-jodel-play');
+                    if (btnJodelPlay) {
+                        btnJodelPlay.style.background = '';
+                        btnJodelPlay.style.color = '';
+                    }
+                    if (typeof window.setTelemetryState === 'function') {
+                        window.setTelemetryState('STATUS: READY // CHIMERA JODEL', 'ENGINE: READY');
+                    }
                 }
-            }).catch(e => console.warn('Vinyl AI RPM update error:', e));
+            }).catch(e => console.warn('Vinyl Jodel RPM update error:', e));
         }, 90);
-    } else if (!window.vinylAudioState.isAi) {
+    } else if (!window.vinylAudioState.isJodel) {
         window.scheduleVinylAudioEvents(newRPM, window.vinylAudioState.actx.currentTime);
     }
 };

@@ -287,7 +287,11 @@ class ChimeraProcessor extends AudioWorkletProcessor {
     const t0 = Date.now();
     try {
       const p = this.x.engine_render(this.h, ch0.length);
-      ch0.set(new Float32Array(this.mem, p, ch0.length));
+      const raw = new Float32Array(this.mem, p, ch0.length);
+      for (let i = 0; i < ch0.length; i++) {
+        const s = raw[i];
+        ch0[i] = Number.isFinite(s) && s >= -4 && s <= 4 ? s : 0;
+      }
     } catch (err) {
       ch0.fill(0);
       this.fail(err);

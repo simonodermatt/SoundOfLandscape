@@ -192,7 +192,7 @@
         <li><strong>Anonyme Client-ID:</strong> Eine zufällig generierte Zeichenkette (UUID), die in Ihrem lokalen Browserspeicher hinterlegt wird. Diese ID dient ausschließlich dazu, dass Sie selbst Ihre eigenen Presets später wieder löschen können.</li>
         <li><strong>Synthesizer-Parameter:</strong> Technische Werte wie Frequenzen, Tonleitern, Wellenformen, Peaks, Valleys, Spacing, Sensibilität, Grid-Lines, Lautstärke, Attack, Release und Echo.</li>
         <li><strong>Vinyl-Modus &amp; Höhendaten:</strong> Bei Vinyl-Aufnahmen werden die komprimierten topografischen Datenwerte (<code>vinyl_array</code>) gespeichert.</li>
-        <li><strong>KI-Sequenzen:</strong> Bei mit KI komponierten Melodien werden die musikalischen Notensequenzen (<code>is_ai</code>, <code>ai_sound</code>) zur Wiedergabe gespeichert.</li>
+        <li><strong>Jodel-Sequenzen:</strong> Bei mit dem Chimera Jodel Vocal Synth generierten Melodien werden die musikalischen Jodel-Notensequenzen (<code>is_ai</code>, <code>ai_sound</code>) zur Wiedergabe gespeichert.</li>
         <li><strong>Zeitstempel:</strong> Datum und Uhrzeit der Erstellung zur chronologischen Sortierung.</li>
     </ul>
 
@@ -219,7 +219,7 @@
         <li><strong>GitHub Pages:</strong> Hosting der statischen Webseiten-Dateien (HTML, CSS, JS). Beim Laden der Website wird Ihre IP-Adresse technisch bedingt an GitHub Inc. übertragen.</li>
         <li><strong>Supabase:</strong> Bereitstellung der PostgreSQL-REST-API für Presets, Panoramen und Übersetzungen.</li>
         <li><strong>OpenStreetMap:</strong> Das Kartenmaterial der Panoramen wird über freie OSM-Kacheln eingebunden.</li>
-        <li><strong>CDN-Netzwerke (cdnjs, jsDelivr):</strong> Schnelles Laden von quelloffenen Bibliotheken (Leaflet, Magenta Music, Supabase JS).</li>
+        <li><strong>CDN-Netzwerke (cdnjs, jsDelivr, Tailwind):</strong> Schnelles Laden von quelloffenen Bibliotheken (Leaflet, Supabase JS, Tailwind CSS); die Jodel-Synthese erfolgt lokal im Browser über den <strong>Chimera Jodel Vocal Synth</strong> (Rust/WebAssembly).</li>
     </ul>
 
     <h2>8. Ihre Rechte &amp; Löschung von Presets</h2>

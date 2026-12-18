@@ -44,6 +44,7 @@ window.updateUserNameDisplay = function() {
         display.innerText = name ? `👤 ${name}` : "👤 Gast";
     }
 };
+window.updateUserDisplay = window.updateUserNameDisplay;
 
 window.changeUserName = function() {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
@@ -117,24 +118,24 @@ window.loadPresets = async function(panoId) {
 
             const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
             const jodelBadgeText = t.jodel_badge_label || '⛰ Jodel';
-            let aiBadge = (p.is_ai === true || p.is_ai === 'true' || p.is_ai === 'TRUE')
-                ? `<span style="font-size:10px; margin-left:4px; padding:1px 3px; border:1px solid #aaa; border-radius:3px; color:#aaa; filter: grayscale(100%);" title="${escapeHTML(jodelBadgeText)}">${escapeHTML(jodelBadgeText)}</span>`
+            let jodelBadge = (p.is_ai === true || p.is_ai === 'true' || p.is_ai === 'TRUE')
+                ? `<span class="inline-block ml-1.5 px-1.5 py-0.5 text-[9px] font-bold uppercase border border-primary-container/70 text-primary-container bg-cavity-black" title="${escapeHTML(jodelBadgeText)}">${escapeHTML(jodelBadgeText)}</span>`
                 : '';
 
             html += `
             <div class="preset-item">
-                <input type="checkbox" class="preset-cb" value="${escapeHTML(p.preset_id)}">
+                <input type="checkbox" class="preset-cb" value="${escapeHTML(p.preset_id)}" aria-label="${escapeHTML(p.preset_name || 'Preset')}">
                 <div class="preset-info">
-                    <strong>${escapeHTML(p.preset_name || 'Ohne Namen')}${aiBadge}</strong>
+                    <strong>${escapeHTML(p.preset_name || 'Ohne Namen')}${jodelBadge}</strong>
                     <span>von ${escapeHTML(p.user_name || 'Unbekannt')}${timeStr}</span>
                 </div>
-                ${isOwner ? `<button onclick="deletePreset('${escapeHTML(p.preset_id)}', '${escapeHTML(panoId)}')" class="del-btn" title="Löschen">🗑️</button>` : ''}
+                ${isOwner ? `<button type="button" onclick="deletePreset('${escapeHTML(p.preset_id)}', '${escapeHTML(panoId)}')" class="del-btn" title="Löschen">🗑️</button>` : ''}
             </div>`;
         });
         container.innerHTML = html;
     } catch(e) { 
         console.error("loadPresets error:", e);
-        container.innerHTML = "<div style='font-size:11px; color:red;'>Fehler beim Laden.</div>"; 
+        container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>"; 
     }
 };
 
@@ -155,22 +156,52 @@ window.loadSelectedPreset = function(panoId) {
     let p = window.currentPresets.find(pr => String(pr.preset_id) === String(presetId) || String(pr.id) === String(presetId));
     
     if (p) {
+        const intOr = (val, fb) => (val !== undefined && val !== null && val !== '' && !Number.isNaN(parseInt(val, 10))) ? parseInt(val, 10) : fb;
+        const floatOr = (val, fb) => (val !== undefined && val !== null && val !== '' && Number.isFinite(parseFloat(val))) ? parseFloat(val) : fb;
+
+        const rawSens = (p.sensibilitaet !== undefined && p.sensibilitaet !== null) ? p.sensibilitaet : p.sensibility;
+        const rawGrid = (p.gridLines !== undefined && p.gridLines !== null) ? p.gridLines : p.grid_lines;
+        const rawOct = (p.oktaven !== undefined && p.oktaven !== null) ? p.oktaven : p.octaves;
+
+        // Parse Chimera Jodel JSON early so voiceCharacter & jumpIntensity can be restored cleanly
+        let loadedChimeraSeq = null;
+        if ((p.is_ai === true || p.is_ai === 'true' || p.is_ai === 'TRUE') && p.ai_sound) {
+            try {
+                const parsedJodel = typeof p.ai_sound === 'string' ? JSON.parse(p.ai_sound) : p.ai_sound;
+                if (parsedJodel && parsedJodel.engine === 'chimera') {
+                    loadedChimeraSeq = parsedJodel;
+                }
+            } catch(e) {
+                console.error("Error parsing ai_sound", e);
+            }
+        }
+
+        const restoredVoice = (loadedChimeraSeq && loadedChimeraSeq.body && Number.isFinite(Number(loadedChimeraSeq.body.female)))
+            ? Number(loadedChimeraSeq.body.female)
+            : floatOr(p.voiceCharacter, 0.25);
+        const restoredJump = (loadedChimeraSeq && Number.isFinite(Number(loadedChimeraSeq.jumpIntensity)))
+            ? Number(loadedChimeraSeq.jumpIntensity)
+            : floatOr(p.jumpIntensity, 0.7);
+
         window.activeSynth[panoId] = {
-            peaks: parseInt(p.peaks) || 4, 
-            valleys: parseInt(p.valleys) || 2, 
-            spacing: parseInt(p.spacing) || 35,
-            sensibilitaet: parseInt(p.sensibilitaet !== undefined ? p.sensibilitaet : p.sensibility) || 0,
-            gridLines: parseInt(p.gridLines !== undefined ? p.gridLines : p.grid_lines) || 5, 
-            mode: p.mode ? String(p.mode).trim().toLowerCase() : 'chord', 
+            peaks: intOr(p.peaks, 4),
+            valleys: intOr(p.valleys, 2),
+            spacing: intOr(p.spacing, 35),
+            sensibilitaet: intOr(rawSens, 0),
+            gridLines: intOr(rawGrid, 5),
+            mode: p.mode ? String(p.mode).trim().toLowerCase() : 'chord',
             scale: p.scale ? String(p.scale).trim().toLowerCase() : 'lydian',
-            oktaven: parseInt(p.oktaven !== undefined ? p.oktaven : p.octaves) || 3, 
-            range: parseInt(p.range) || 100, 
+            oktaven: intOr(rawOct, 3),
+            range: intOr(p.range, 100),
             wave: p.wave ? String(p.wave).trim().toLowerCase() : 'darkpad',
-            volume: (Number.isFinite(parseFloat(p.volume)) && parseFloat(p.volume) > 0) ? parseFloat(p.volume) : 0.7, 
-            duration: parseFloat(p.duration) || 5.0, 
-            attack: parseFloat(p.attack) || 1.0, 
-            release: parseFloat(p.release) || 2.0, 
-            echo: parseFloat(p.echo) || 0.3
+            volume: (floatOr(p.volume, 0) > 0) ? floatOr(p.volume, 0.7) : 0.7,
+            duration: floatOr(p.duration, 5.0),
+            attack: floatOr(p.attack, 1.0),
+            release: floatOr(p.release, 2.0),
+            echo: floatOr(p.echo, 0.3),
+            mutation: floatOr(p.mutation, 1.0),
+            voiceCharacter: restoredVoice,
+            jumpIntensity: restoredJump
         };
         if (typeof window.syncMasterGain === 'function') {
             window.syncMasterGain(window.activeSynth[panoId].volume);
@@ -194,7 +225,7 @@ window.loadSelectedPreset = function(panoId) {
             waveSel.dispatchEvent(new Event('change'));
         }
 
-        const sliderKeys = ['peaks', 'valleys', 'spacing', 'sensibilitaet', 'gridLines', 'oktaven', 'range', 'duration', 'echo', 'attack', 'release', 'volume'];
+        const sliderKeys = ['mutation', 'peaks', 'valleys', 'spacing', 'sensibilitaet', 'gridLines', 'oktaven', 'range', 'duration', 'echo', 'attack', 'release', 'volume'];
         sliderKeys.forEach(key => {
             let rangeInput = document.getElementById(`range_${key}_${panoId}`);
             if (rangeInput) {
@@ -203,29 +234,29 @@ window.loadSelectedPreset = function(panoId) {
             }
         });
 
-        // Load AI state (Chimera only; legacy Magenta presets are ignored)
-        let btnAi = document.getElementById(`btn-ai-compose-${panoId}`);
-        window.panoAiSequences = window.panoAiSequences || {};
-        let loadedChimeraSeq = null;
-        if ((p.is_ai === true || p.is_ai === 'true' || p.is_ai === 'TRUE') && p.ai_sound) {
-            try {
-                const parsedAi = typeof p.ai_sound === 'string' ? JSON.parse(p.ai_sound) : p.ai_sound;
-                if (parsedAi && parsedAi.engine === 'chimera') {
-                    loadedChimeraSeq = parsedAi;
-                }
-            } catch(e) {
-                console.error("Error parsing ai_sound", e);
-            }
+        const voiceInput = document.getElementById(`range_voice_${panoId}`);
+        if (voiceInput) {
+            voiceInput.value = restoredVoice;
+            voiceInput.dispatchEvent(new Event('input'));
         }
-        window.panoAiSequences[panoId] = loadedChimeraSeq;
-        if (btnAi) {
+        const jumpInput = document.getElementById(`range_jump_${panoId}`);
+        if (jumpInput) {
+            jumpInput.value = restoredJump;
+            jumpInput.dispatchEvent(new Event('input'));
+        }
+
+        // Load Chimera Jodel state (DB columns is_ai / ai_sound preserved for schema compatibility)
+        let btnJodel = document.getElementById(`btn-jodel-compose-${panoId}`);
+        window.panoJodelSequences = window.panoJodelSequences || {};
+        window.panoJodelSequences[panoId] = loadedChimeraSeq;
+        if (btnJodel) {
             if (loadedChimeraSeq) {
-                btnAi.style.background = "#FF6600";
-                btnAi.style.color = "#1a1a1a";
-                if (window.JODEL_ICONS && window.JODEL_ICONS.gen) btnAi.innerHTML = window.JODEL_ICONS.gen;
+                btnJodel.style.background = "#FF6600";
+                btnJodel.style.color = "#1a1a1a";
+                if (window.JODEL_ICONS && window.JODEL_ICONS.gen) btnJodel.innerHTML = window.JODEL_ICONS.gen;
             } else {
-                btnAi.style.background = "";
-                btnAi.style.color = "";
+                btnJodel.style.background = "";
+                btnJodel.style.color = "";
             }
         }
     }
@@ -246,32 +277,34 @@ window.savePreset = async function(panoId) {
     if (!presetName) return;
 
     let s = window.activeSynth[panoId] || {};
-    let aiSeq = (window.panoAiSequences && window.panoAiSequences[panoId]) ? window.panoAiSequences[panoId] : null;
+    let jodelSeq = (window.panoJodelSequences && window.panoJodelSequences[panoId]) ? window.panoJodelSequences[panoId] : null;
+    const intOr = (v, fb) => (v !== undefined && v !== null && v !== '' && !Number.isNaN(parseInt(v, 10))) ? parseInt(v, 10) : fb;
+    const floatOr = (v, fb) => (v !== undefined && v !== null && v !== '' && Number.isFinite(parseFloat(v))) ? parseFloat(v) : fb;
 
     let payload = {
         pano_id: String(panoId),
         preset_name: presetName,
         user_name: name,
         user_id: getUserId(),
-        peaks: parseInt(s.peaks) || 4,
-        valleys: parseInt(s.valleys) || 2,
-        spacing: parseInt(s.spacing) || 35,
-        sensibility: parseInt(s.sensibilitaet !== undefined ? s.sensibilitaet : (s.sensibility || 0)) || 0,
-        grid_lines: parseInt(s.gridLines !== undefined ? s.gridLines : (s.grid_lines || 5)) || 5,
+        peaks: intOr(s.peaks, 4),
+        valleys: intOr(s.valleys, 2),
+        spacing: intOr(s.spacing, 35),
+        sensibility: intOr(s.sensibilitaet !== undefined ? s.sensibilitaet : s.sensibility, 0),
+        grid_lines: intOr(s.gridLines !== undefined ? s.gridLines : s.grid_lines, 5),
         mode: s.mode ? String(s.mode).trim().toLowerCase() : 'chord',
         scale: s.scale ? String(s.scale).trim().toLowerCase() : 'lydian',
-        octaves: parseInt(s.oktaven !== undefined ? s.oktaven : (s.octaves || 3)) || 3,
-        range: parseInt(s.range) || 100,
+        octaves: intOr(s.oktaven !== undefined ? s.oktaven : s.octaves, 3),
+        range: intOr(s.range, 100),
         wave: s.wave ? String(s.wave).trim().toLowerCase() : 'darkpad',
-        volume: (parseFloat(s.volume) !== undefined && !isNaN(parseFloat(s.volume))) ? parseFloat(s.volume) : 0.2,
-        duration: (parseFloat(s.duration) !== undefined && !isNaN(parseFloat(s.duration))) ? parseFloat(s.duration) : 5.0,
-        attack: (parseFloat(s.attack) !== undefined && !isNaN(parseFloat(s.attack))) ? parseFloat(s.attack) : 1.0,
-        release: (parseFloat(s.release) !== undefined && !isNaN(parseFloat(s.release))) ? parseFloat(s.release) : 2.0,
-        echo: (parseFloat(s.echo) !== undefined && !isNaN(parseFloat(s.echo))) ? parseFloat(s.echo) : 0.3,
+        volume: floatOr(s.volume, 0.2),
+        duration: floatOr(s.duration, 5.0),
+        attack: floatOr(s.attack, 1.0),
+        release: floatOr(s.release, 2.0),
+        echo: floatOr(s.echo, 0.3),
         is_vinyl: false,
         vinyl_array: null,
-        is_ai: Boolean(aiSeq),
-        ai_sound: aiSeq ? JSON.stringify(aiSeq) : null
+        is_ai: Boolean(jodelSeq),
+        ai_sound: jodelSeq ? JSON.stringify(jodelSeq) : null
     };
 
     let btn = document.getElementById(`save-btn-${panoId}`);
@@ -413,26 +446,63 @@ function processPanoramaData(data) {
 
         if(window.markerClusterGroup) window.markerClusterGroup.addLayer(marker);
 
+        const intOr = (v, fb) => (v !== undefined && v !== null && v !== '' && !Number.isNaN(parseInt(v, 10))) ? parseInt(v, 10) : fb;
+        const floatOr = (v, fb) => (v !== undefined && v !== null && v !== '' && Number.isFinite(parseFloat(v))) ? parseFloat(v) : fb;
         window.activeSynth[pano.id] = {
-            peaks: parseInt(pano.peaks) || 4,
-            valleys: parseInt(pano.valleys) || 2,
-            spacing: parseInt(pano.spacing) || 35,
-            sensibilitaet: parseInt(pano.sensibilitaet !== undefined ? pano.sensibilitaet : (pano.sensibility || 0)) || 0,
-            gridLines: parseInt(pano.gridLines !== undefined ? pano.gridLines : (pano.grid_lines || 5)) || 5,
+            peaks: intOr(pano.peaks, 4),
+            valleys: intOr(pano.valleys, 2),
+            spacing: intOr(pano.spacing, 35),
+            sensibilitaet: intOr(pano.sensibilitaet !== undefined ? pano.sensibilitaet : pano.sensibility, 0),
+            gridLines: intOr(pano.gridLines !== undefined ? pano.gridLines : pano.grid_lines, 5),
             mode: pano.mode || 'chord',
             scale: pano.scale || 'lydian',
-            oktaven: parseInt(pano.oktaven !== undefined ? pano.oktaven : (pano.octaves || 3)) || 3,
-            range: parseInt(pano.range) || 100,
+            oktaven: intOr(pano.oktaven !== undefined ? pano.oktaven : pano.octaves, 3),
+            range: intOr(pano.range, 100),
             wave: pano.wave || 'darkpad',
-            volume: parseFloat(pano.volume) || 0.2,
-            duration: parseFloat(pano.duration) || 5.0,
-            attack: parseFloat(pano.attack) || 1.0,
-            release: parseFloat(pano.release) || 2.0,
-            echo: parseFloat(pano.echo) || 0.3,
-            mutation: parseFloat(pano.mutation) || 1.0
+            volume: floatOr(pano.volume, 0.2),
+            duration: floatOr(pano.duration, 5.0),
+            attack: floatOr(pano.attack, 1.0),
+            release: floatOr(pano.release, 2.0),
+            echo: floatOr(pano.echo, 0.3),
+            mutation: floatOr(pano.mutation, 1.0)
         };
     });
+
+    const countStr = String(window.panoramenDaten.length).padStart(2, '0');
+    const teleDataset = document.getElementById('telemetry-dataset');
+    if (teleDataset) teleDataset.innerText = `${countStr} STANDORTE`;
+    const gpsDatasetCount = document.getElementById('gps-dataset-count');
+    if (gpsDatasetCount) gpsDatasetCount.innerText = `${countStr} STANDORTE`;
+
+    if (typeof window.refreshGlobalPresetsCount === 'function') {
+        void window.refreshGlobalPresetsCount();
+    }
+
+    if (typeof window.onPanoramasUpdated === 'function') {
+        window.onPanoramasUpdated(window.panoramenDaten);
+    }
 }
+
+window.refreshGlobalPresetsCount = async function() {
+    const gpsPresetsEl = document.getElementById('gps-presets-count');
+    if (!gpsPresetsEl) return;
+    try {
+        const sbUrl = getSupabaseUrl();
+        const sbKey = getSupabaseKey();
+        const res = await fetch(`${sbUrl}/rest/v1/presets?select=id`, {
+            method: 'GET',
+            headers: {
+                "apikey": sbKey,
+                "Authorization": `Bearer ${sbKey}`
+            }
+        });
+        if (!res.ok) return;
+        const rows = await res.json();
+        if (Array.isArray(rows)) {
+            gpsPresetsEl.innerText = `${String(rows.length).padStart(2, '0')} PRESETS`;
+        }
+    } catch (_) {}
+};
 
 window.loadPanoramas = async function() {
     try {
@@ -506,11 +576,12 @@ window.saveVinyl = async function() {
         echo: 0,
         is_vinyl: true,
         vinyl_array: arrayString,
-        is_ai: Boolean(window.vinylAiSequence),
-        ai_sound: window.vinylAiSequence ? JSON.stringify(window.vinylAiSequence) : null
+        is_ai: Boolean(window.vinylJodelSequence),
+        ai_sound: window.vinylJodelSequence ? JSON.stringify(window.vinylJodelSequence) : null
     };
 
     let btn = document.getElementById(`btn-vinyl-save`);
+    const origBtnHtml = btn ? btn.innerHTML : '';
     if (btn) { btn.innerText = "⧗"; }
 
     try {
@@ -535,7 +606,7 @@ window.saveVinyl = async function() {
         console.error("saveVinyl failed:", e);
         alert(t.alert_net_error || "Netzwerkfehler beim Speichern.");
     } finally {
-        if (btn) { btn.innerText = "⚑"; }
+        if (btn) { btn.innerHTML = origBtnHtml; }
     }
 };
 
@@ -592,26 +663,26 @@ window.loadVinylPresets = async function() {
 
             const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
             const jodelBadgeText = t.jodel_badge_label || '⛰ Jodel';
-            let aiBadge = (p.is_ai === true || p.is_ai === 'true' || p.is_ai === 'TRUE')
-                ? `<span style="font-size:10px; margin-left:4px; padding:1px 3px; border:1px solid #aaa; border-radius:3px; color:#aaa; filter: grayscale(100%);" title="${escapeHTML(jodelBadgeText)}">${escapeHTML(jodelBadgeText)}</span>`
+            let jodelBadge = (p.is_ai === true || p.is_ai === 'true' || p.is_ai === 'TRUE')
+                ? `<span class="inline-block ml-1.5 px-1.5 py-0.5 text-[9px] font-bold uppercase border border-primary-container/70 text-primary-container bg-cavity-black" title="${escapeHTML(jodelBadgeText)}">${escapeHTML(jodelBadgeText)}</span>`
                 : '';
 
             html += `
-            <div class="preset-item" style="box-sizing: border-box; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #333; padding:4px 5px; width:100%;">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <input type="radio" name="vinyl_preset_rb" class="preset-cb" value="${escapeHTML(p.preset_id)}">
-                    <div class="preset-info" style="font-size:11px;">
-                        <strong>${escapeHTML(p.preset_name || 'Ohne Namen')}${aiBadge}</strong>
-                        <span style="color:#aaa;">von ${escapeHTML(p.user_name || 'Unbekannt')}${timeStr}</span>
+            <div class="preset-item">
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                    <input type="radio" name="vinyl_preset_rb" class="preset-cb shrink-0" value="${escapeHTML(p.preset_id)}" aria-label="${escapeHTML(p.preset_name || 'Vinyl Preset')}">
+                    <div class="preset-info min-w-0">
+                        <strong class="truncate">${escapeHTML(p.preset_name || 'Ohne Namen')}${jodelBadge}</strong>
+                        <span class="truncate block">von ${escapeHTML(p.user_name || 'Unbekannt')}${timeStr}</span>
                     </div>
                 </div>
-                ${isOwner ? `<button onclick="deleteVinylPreset('${escapeHTML(p.preset_id)}')" class="del-btn" title="Löschen" style="background:transparent; border:none; color:#ff4d4d; cursor:pointer; padding-right:10px;">🗑️</button>` : ''}
+                ${isOwner ? `<button type="button" onclick="deleteVinylPreset('${escapeHTML(p.preset_id)}')" class="del-btn shrink-0" title="Löschen">🗑️</button>` : ''}
             </div>`;
         });
         container.innerHTML = html;
     } catch(e) {
         console.error("loadVinylPresets error:", e);
-        container.innerHTML = "<div style='font-size:11px; color:red;'>Fehler beim Laden.</div>";
+        container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>";
     }
 };
 
@@ -669,35 +740,39 @@ window.loadVinyl = function() {
 
             window.vinylArray = expandedArray;
 
-            // Check if is_ai and ai_sound are present at the top level (Chimera only; legacy Magenta presets ignored)
-            let loadedVinylAi = null;
+            // Check if is_ai and ai_sound are present at the top level (Chimera only; legacy presets ignored)
+            let loadedVinylJodel = null;
             if ((p.is_ai === true || p.is_ai === 'true' || p.is_ai === 'TRUE') && p.ai_sound) {
                 try {
-                    const parsedVinylAi = typeof p.ai_sound === 'string' ? JSON.parse(p.ai_sound) : p.ai_sound;
-                    if (parsedVinylAi && parsedVinylAi.engine === 'chimera') {
-                        loadedVinylAi = parsedVinylAi;
+                    const parsedVinylJodel = typeof p.ai_sound === 'string' ? JSON.parse(p.ai_sound) : p.ai_sound;
+                    if (parsedVinylJodel && parsedVinylJodel.engine === 'chimera') {
+                        loadedVinylJodel = parsedVinylJodel;
                     }
                 } catch(e) {
                     console.error("Error parsing ai_sound", e);
                 }
             } else if (aiSeq && aiSeq.engine === 'chimera') {
-                loadedVinylAi = aiSeq;
+                loadedVinylJodel = aiSeq;
             }
-            window.vinylAiSequence = loadedVinylAi;
-            let btnVinylAi = document.getElementById('btn-ai-compose');
-            if (btnVinylAi) {
-                if (loadedVinylAi) {
-                    btnVinylAi.style.background = "#FF6600";
-                    btnVinylAi.style.color = "#1a1a1a";
-                    if (window.JODEL_ICONS && window.JODEL_ICONS.gen) btnVinylAi.innerHTML = window.JODEL_ICONS.gen;
+            window.vinylJodelSequence = loadedVinylJodel;
+            let btnVinylJodel = document.getElementById('btn-jodel-compose');
+            if (btnVinylJodel) {
+                if (loadedVinylJodel) {
+                    btnVinylJodel.style.background = "#FF6600";
+                    btnVinylJodel.style.color = "#1a1a1a";
+                    if (window.JODEL_ICONS && window.JODEL_ICONS.gen) btnVinylJodel.innerHTML = window.JODEL_ICONS.gen;
                 } else {
-                    btnVinylAi.style.background = "";
-                    btnVinylAi.style.color = "";
+                    btnVinylJodel.style.background = "";
+                    btnVinylJodel.style.color = "";
                 }
             }
 
             if (window.drawVinylCanvas) { window.drawVinylCanvas(); }
 
+            if (p.oktaven !== undefined && p.oktaven !== null) {
+                let selOctaves = document.getElementById('sel_vinyl_octaves');
+                if (selOctaves) selOctaves.value = String(p.oktaven);
+            }
             if (p.scale) {
                 let selScale = document.getElementById('sel_vinyl_scale');
                 if (selScale) selScale.value = p.scale;
@@ -712,6 +787,9 @@ window.loadVinyl = function() {
                     rngSpeed.value = p.duration;
                     let tt = document.getElementById('tt_val_vinyl_speed');
                     if (tt) tt.innerText = p.duration;
+                }
+                if (typeof window.syncRpmToggleLabel === 'function') {
+                    window.syncRpmToggleLabel(p.duration);
                 }
             }
 
