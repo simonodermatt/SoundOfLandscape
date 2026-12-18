@@ -8,17 +8,34 @@
     display: none !important;
 }
 
-html, body {
+html {
     margin: 0;
     padding: 0;
     width: 100%;
+    max-width: 100%;
+    background-color: #131313;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    max-width: 100%;
     min-height: 100dvh;
-    overflow-x: hidden;
+    overflow-x: clip;
     background-color: #131313;
     color: #E5E2E1;
     font-family: 'Space Mono', monospace;
     -webkit-font-smoothing: antialiased;
-    overscroll-behavior-y: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+button,
+[role="button"],
+a,
+select {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: rgba(255, 102, 0, 0.22);
 }
 
 /* Custom Hardware Scrollbars */
@@ -42,6 +59,17 @@ html, body {
 .no-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
+}
+
+#app-main {
+    padding-top: calc(var(--sol-header-h, 88px) + 10px);
+    padding-bottom: calc(var(--sol-mobile-nav-h, 74px) + 22px);
+}
+
+@media (min-width: 1024px) {
+    #app-main {
+        padding-bottom: 40px;
+    }
 }
 
 /* Safe area helpers */
@@ -165,12 +193,18 @@ html, body {
 #map {
     width: 100%;
     height: 100%;
-    min-height: 380px;
+    min-height: 250px;
     position: relative;
     border: 2px solid #000000;
     border-radius: 0;
     background: #e5e0d8;
     z-index: 1;
+}
+
+@media (min-width: 640px) {
+    #map {
+        min-height: 340px;
+    }
 }
 
 @media (min-width: 1024px) {
@@ -454,6 +488,24 @@ html, body {
     }
 }
 
+@media (max-width: 767px) {
+    #vinyl-menu > div:nth-child(1) {
+        order: 1;
+    }
+    #vinyl-controls {
+        order: 2;
+    }
+    #vinyl-menu > div:nth-child(2) {
+        order: 3;
+    }
+    #vinyl-menu > div:nth-child(4) {
+        order: 4;
+    }
+    .vinyl-top-row .fader-box {
+        height: 145px !important;
+    }
+}
+
 #vinyl-controls .icon-btn {
     width: 100%;
     min-width: 0;
@@ -493,6 +545,46 @@ html, body {
     text-align: left;
     overflow: visible;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+@media (max-width: 1023px) {
+    #pano-synth-host .popup-content {
+        display: flex;
+        flex-direction: column;
+        padding: 12px;
+    }
+    #pano-synth-host .popup-content > div:nth-child(1) {
+        order: 1;
+    }
+    #pano-synth-host .popup-content > div:nth-child(2) {
+        order: 2;
+    }
+    #pano-synth-host .popup-content > .bild-container {
+        order: 3;
+        max-height: 230px;
+    }
+    #pano-synth-host .popup-content > .bild-container .popup-img {
+        max-height: 226px;
+    }
+    #pano-synth-host .popup-content > .view-toggle-container {
+        order: 4;
+    }
+    #pano-synth-host .popup-content > .action-btn-row {
+        order: 5;
+        margin-top: 2px;
+        margin-bottom: 10px;
+    }
+    #pano-synth-host .popup-content > .chimera-voice-bar {
+        order: 6;
+    }
+    #pano-synth-host .popup-content > .synth-layout-container {
+        order: 7;
+    }
+    #pano-synth-host .popup-content > .presets-section {
+        order: 8;
+    }
 }
 
 .popup-content h3 {
@@ -649,11 +741,15 @@ input:checked + .te-slider:before {
     margin-bottom: 14px;
     align-items: stretch;
     width: 100%;
+    min-width: 0;
 }
 
 .synth-layout-left {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     padding-bottom: 4px;
 }
 
@@ -1089,11 +1185,25 @@ button.play-btn:hover {
 }
 
 /* Host container for Synth view (#pano-synth-host) */
+#pano-synth-host {
+    min-width: 0;
+    max-width: 100%;
+}
+
 #pano-synth-host .popup-content {
     background: #1E1E1E;
     border: 1px solid #333333;
     padding: 16px;
     box-shadow: 4px 4px 0 #0e0e0e;
+}
+
+@media (max-width: 639px) {
+    #pano-synth-host .popup-content {
+        padding: 10px;
+    }
+    #app-footer {
+        margin-bottom: 8px;
+    }
 }
 
 /* Quick Rack Range Slider */

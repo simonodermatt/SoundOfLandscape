@@ -328,6 +328,20 @@
         if (modal) modal.style.display = 'none';
     }
 
+    function syncLayoutChromeOffsets() {
+        if (typeof document === 'undefined' || !document.documentElement) return;
+        const header = document.getElementById('app-header');
+        const mobileNav = document.getElementById('mobile-nav');
+        if (header && header.offsetHeight > 0) {
+            document.documentElement.style.setProperty('--sol-header-h', `${header.offsetHeight}px`);
+        }
+        if (mobileNav && mobileNav.offsetHeight > 0) {
+            document.documentElement.style.setProperty('--sol-mobile-nav-h', `${mobileNav.offsetHeight}px`);
+        } else {
+            document.documentElement.style.setProperty('--sol-mobile-nav-h', '0px');
+        }
+    }
+
     function handleInstallButtonClick() {
         if (deferredPrompt) {
             void triggerNativeInstall();
@@ -411,10 +425,21 @@
         updateNetworkTelemetry();
     });
 
+    root.addEventListener('resize', syncLayoutChromeOffsets);
+    root.addEventListener('orientationchange', () => setTimeout(syncLayoutChromeOffsets, 120));
+
     if (typeof document !== 'undefined') {
         document.addEventListener('DOMContentLoaded', () => {
             updateInstallButtonUI();
             updateNetworkTelemetry();
+            syncLayoutChromeOffsets();
+            if (typeof ResizeObserver === 'function') {
+                const ro = new ResizeObserver(syncLayoutChromeOffsets);
+                const h = document.getElementById('app-header');
+                const n = document.getElementById('mobile-nav');
+                if (h) ro.observe(h);
+                if (n) ro.observe(n);
+            }
             applyInitialHashShortcut();
             void registerServiceWorker();
         });
