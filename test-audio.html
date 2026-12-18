@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SoundOfLandscape // Audio &amp; Chimera Diagnose</title>
+    <style>
+        :root {
+            --bg: #111214;
+            --card: #1a1c20;
+            --cavity: #0b0c0e;
+            --border: #2f333a;
+            --text: #e6e8ec;
+            --dim: #9aa0aa;
+            --accent: #ff6600;
+            --ok: #2ecc71;
+            --warn: #f1c40f;
+            --err: #ff4d4d;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 20px;
+            background: var(--bg);
+            color: var(--text);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+            line-height: 1.45;
+            font-size: 13px;
+        }
+        .wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+        .header {
+            background: var(--card);
+            border: 1px solid var(--border);
+            padding: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .title { font-size: 16px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #fff; }
+        .subtitle { font-size: 12px; color: var(--dim); margin-top: 4px; }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .card-head {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 8px;
+        }
+        .card-title { font-weight: 700; color: #fff; text-transform: uppercase; font-size: 13px; }
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            font-size: 11px;
+            border: 1px solid var(--border);
+            background: var(--cavity);
+            color: var(--dim);
+        }
+        .badge.ok { border-color: var(--ok); color: var(--ok); }
+        .badge.warn { border-color: var(--warn); color: var(--warn); }
+        .badge.err { border-color: var(--err); color: var(--err); }
+        .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        button {
+            appearance: none;
+            border: 1px solid var(--border);
+            background: #23262c;
+            color: #fff;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 8px 14px;
+            cursor: pointer;
+        }
+        button:hover { border-color: #fff; }
+        button:disabled { opacity: 0.5; cursor: wait; }
+        button.primary { background: var(--accent); color: #111; border-color: var(--accent); }
+        button.primary:hover { filter: brightness(1.08); }
+        button.ans-yes.active { background: var(--ok); color: #111; border-color: var(--ok); }
+        button.ans-no.active { background: var(--err); color: #fff; border-color: var(--err); }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+        .kv {
+            background: var(--cavity);
+            border: 1px solid var(--border);
+            padding: 8px 10px;
+            font-size: 12px;
+        }
+        .kv .k { color: var(--dim); font-size: 11px; display: block; }
+        .kv .v { color: #fff; font-weight: 700; word-break: break-all; }
+        .log {
+            background: var(--cavity);
+            border: 1px solid var(--border);
+            padding: 10px;
+            font-size: 11.5px;
+            color: #cfd5df;
+            white-space: pre-wrap;
+            max-height: 180px;
+            overflow-y: auto;
+        }
+        textarea.report {
+            width: 100%;
+            min-height: 220px;
+            background: var(--cavity);
+            color: #e6e8ec;
+            border: 1px solid var(--border);
+            padding: 10px;
+            font-family: inherit;
+            font-size: 11.5px;
+            resize: vertical;
+        }
+        .anatomy-box {
+            width: 100%;
+            height: 240px;
+            background: #000;
+            border: 1px solid var(--border);
+            position: relative;
+        }
+        #diag-anatomy-canvas { width: 100%; height: 100%; display: block; }
+        a.back { color: var(--accent); text-decoration: none; font-size: 12px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+
+    <div class="header">
+        <div>
+            <div class="title">SoundOfLandscape // Audio &amp; Chimera Diagnose (Phase 0)</div>
+            <div class="subtitle">Isolierter Browser-Check ohne App-UI: Basis-Ton, AudioWorklet, WASM-CPU-Speed und [VOX]-Animation</div>
+        </div>
+        <div class="row">
+            <a class="back" href="index.html">← Zurück zur App</a>
+            <button type="button" class="primary" id="btn-run-all">▶ Alle Tests nacheinander starten</button>
+        </div>
+    </div>
+
+    <!-- System Info -->
+    <div class="card">
+        <div class="card-head">
+            <span class="card-title">0. Browser &amp; System-Umgebung</span>
+            <span class="badge" id="badge-env">Prüfe…</span>
+        </div>
+        <div class="grid" id="env-grid"></div>
+    </div>
+
+    <!-- Test 1: Basic WebAudio -->
+    <div class="card">
+        <div class="card-head">
+            <span class="card-title">1. WebAudio Basis-Ton (ohne Chimera / ohne WASM)</span>
+            <span class="badge" id="badge-t1">Bereit</span>
+        </div>
+        <div class="row">
+            <button type="button" id="btn-t1">▶ Test 1 starten (C-Dur Akkord 0,8 s)</button>
+            <span style="color:var(--dim)">Ton gehört?</span>
+            <button type="button" class="ans-yes" data-q="t1Heard" data-v="JA">JA</button>
+            <button type="button" class="ans-no" data-q="t1Heard" data-v="NEIN">NEIN</button>
+        </div>
+        <div class="log" id="log-t1">Noch nicht ausgeführt.</div>
+    </div>
+
+    <!-- Test 2: AudioWorklet Isolated -->
+    <div class="card">
+        <div class="card-head">
+            <span class="card-title">2. AudioWorklet Isoliert (Minimal-JS + echtes chimera-worklet.js)</span>
+            <span class="badge" id="badge-t2">Bereit</span>
+        </div>
+        <div class="row">
+            <button type="button" id="btn-t2a">▶ 2a: Mini-JS-Worklet (ohne WASM)</button>
+            <span style="color:var(--dim)">2a gehört?</span>
+            <button type="button" class="ans-yes" data-q="t2aHeard" data-v="JA">JA</button>
+            <button type="button" class="ans-no" data-q="t2aHeard" data-v="NEIN">NEIN</button>
+        </div>
+        <div class="row">
+            <button type="button" id="btn-t2b">▶ 2b: Echtes chimera-worklet.js + Nach-Ping</button>
+            <span style="color:var(--dim)">2b Jodel gehört?</span>
+            <button type="button" class="ans-yes" data-q="t2bHeard" data-v="JA">JA</button>
+            <button type="button" class="ans-no" data-q="t2bHeard" data-v="NEIN">NEIN</button>
+            <span style="color:var(--dim)">Nach-Ping gehört?</span>
+            <button type="button" class="ans-yes" data-q="t2bPostPing" data-v="JA">JA</button>
+            <button type="button" class="ans-no" data-q="t2bPostPing" data-v="NEIN">NEIN</button>
+        </div>
+        <div class="log" id="log-t2">Noch nicht ausgeführt.</div>
+    </div>
+
+    <!-- Test 3: WASM CPU Benchmark + AudioBuffer Playback without Animation -->
+    <div class="card">
+        <div class="card-head">
+            <span class="card-title">3. Chimera WASM Rechenzeit OHNE Worklet &amp; OHNE [VOX]-Animation</span>
+            <span class="badge" id="badge-t3">Bereit</span>
+        </div>
+        <div class="row">
+            <button type="button" id="btn-t3">▶ Test 3 starten (Benchmark 48/32/24 kHz + 2,2 s Jodel abspielen)</button>
+            <button type="button" id="btn-t3-replay" disabled>🔁 Puffer nochmal abspielen</button>
+            <span style="color:var(--dim)">Sauberer Jodel-Klang?</span>
+            <button type="button" class="ans-yes" data-q="t3Heard" data-v="JA">JA</button>
+            <button type="button" class="ans-no" data-q="t3Heard" data-v="NEIN">NEIN</button>
+        </div>
+        <div class="log" id="log-t3">Noch nicht ausgeführt.</div>
+    </div>
+
+    <!-- Test 4: Anatomy Canvas Overhead -->
+    <div class="card">
+        <div class="card-head">
+            <span class="card-title">4. Einfluss der [VOX]-Animation (chimera-anatomy.js) auf FPS &amp; WASM-Speed</span>
+            <span class="badge" id="badge-t4">Bereit</span>
+        </div>
+        <div class="row">
+            <button type="button" id="btn-t4">▶ Test 4 starten (2,5 s Canvas-Last + paralleler 24 kHz Worker)</button>
+        </div>
+        <div class="anatomy-box">
+            <canvas id="diag-anatomy-canvas"></canvas>
+        </div>
+        <div class="log" id="log-t4">Noch nicht ausgeführt.</div>
+    </div>
+
+    <!-- Report -->
+    <div class="card">
+        <div class="card-head">
+            <span class="card-title">5. Diagnose-Bericht (zum Kopieren)</span>
+            <div class="row">
+                <button type="button" id="btn-postcheck">🔊 Basis-Ton Nachcheck (nach allen Tests)</button>
+                <button type="button" class="primary" id="btn-copy">📋 Ergebnis-Bericht kopieren</button>
+            </div>
+        </div>
+        <textarea class="report" id="report-box" readonly></textarea>
+    </div>
+
+</div>
+
+<script src="experimental/chimera-jodel/dist/chimera-anatomy.js?v=4"></script>
+<script>
+(function() {
+    'use strict';
+
+    const WASM_URL = 'experimental/chimera-jodel/dist/chimera.wasm';
+    const WORKLET_URL = 'experimental/chimera-jodel/dist/chimera-worklet.js';
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+
+    let wasmBytes = null;
+    let wasmMod = null;
+    let wasmExports = null;
+    let baseCtx = null;
+    let lastRenderedBuffer = null;
+
+    const results = {
+        env: {},
+        t1: {},
+        t2a: {},
+        t2b: {},
+        t3: {},
+        t4: {},
+        postCheck: {},
+        userAnswers: {
+            t1Heard: 'offen',
+            t2aHeard: 'offen',
+            t2bHeard: 'offen',
+            t2bPostPing: 'offen',
+            t3Heard: 'offen'
+        }
+    };
+
+    function setBadge(id, text, cls) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'badge' + (cls ? ' ' + cls : '');
+    }
+
+    function appendLog(id, msg) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (el.textContent === 'Noch nicht ausgeführt.') el.textContent = '';
+        const ts = new Date().toLocaleTimeString('de-CH', { hour12: false });
+        el.textContent += (el.textContent ? '\n' : '') + `[${ts}] ${msg}`;
+        el.scrollTop = el.scrollHeight;
+        refreshReport();
+    }
+
+    function clearLog(id) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = '';
+    }
+
+    function detectEnv() {
+        const ua = navigator.userAgent || '';
+        let browser = 'Unbekannt';
+        if (/\bEdg(?:A|iOS)?\//.test(ua)) browser = 'Microsoft Edge';
+        else if (/\bOPR\/|\bOpera/.test(ua)) browser = 'Opera';
+        else if (/\bFirefox\//.test(ua)) browser = 'Firefox';
+        else if (/\bChrome\/|\bCriOS\//.test(ua)) browser = 'Chrome';
+        else if (/\bSafari\//.test(ua)) browser = 'Safari';
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        results.env = {
+            browser,
+            userAgent: ua,
+            platform: navigator.platform || '',
+            cores: navigator.hardwareConcurrency || '?',
+            devicePixelRatio: window.devicePixelRatio || 1,
+            origin: location.origin,
+            isSecureContext: window.isSecureContext,
+            hasAudioContext: Boolean(AudioCtx),
+            hasAudioWorklet: Boolean(AudioCtx && AudioCtx.prototype && 'audioWorklet' in AudioCtx.prototype),
+            hasWasm: typeof WebAssembly !== 'undefined',
+            hasWorker: typeof Worker === 'function'
+        };
+
+        const grid = document.getElementById('env-grid');
+        grid.innerHTML = '';
+        const items = [
+            ['Browser', browser],
+            ['OS / Plattform', results.env.platform || '?'],
+            ['CPU-Kerne / DPR', `${results.env.cores} / ${results.env.devicePixelRatio}`],
+            ['SecureContext', `${results.env.isSecureContext} (${location.protocol})`],
+            ['AudioWorklet API', String(results.env.hasAudioWorklet)],
+            ['WASM / Worker', `${results.env.hasWasm} / ${results.env.hasWorker}`]
+        ];
+        items.forEach(([k, v]) => {
+            const div = document.createElement('div');
+            div.className = 'kv';
+            div.innerHTML = `<span class="k">${k}</span><span class="v">${v}</span>`;
+            grid.appendChild(div);
+        });
+        setBadge('badge-env', `${browser} (${results.env.cores} Kerne)`, results.env.isSecureContext ? 'ok' : 'warn');
+        refreshReport();
+    }
+
+    function getBaseCtx() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) throw new Error('AudioContext nicht unterstützt.');
+        if (!baseCtx || baseCtx.state === 'closed') {
+            baseCtx = new AudioCtx();
+        }
+        return baseCtx;
+    }
+
+    async function ensureWasm() {
+        if (wasmMod && wasmExports && wasmBytes) return;
+        const res = await fetch(WASM_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status} beim Laden von ${WASM_URL}`);
+        wasmBytes = await res.arrayBuffer();
+        wasmMod = await WebAssembly.compile(wasmBytes);
+        wasmExports = (await WebAssembly.instantiate(wasmMod, {})).exports;
+    }
+
+    function callWasm(fn, args) {
+        const e = wasmExports;
+        const payload = enc.encode(JSON.stringify({ fn, ...args }));
+        const ptr = e.chimera_alloc(payload.length);
+        new Uint8Array(e.memory.buffer, ptr, payload.length).set(payload);
+        const status = e.chimera_call(ptr, payload.length);
+        e.chimera_free(ptr, payload.length);
+        const out = dec.decode(new Uint8Array(e.memory.buffer, e.chimera_result_ptr(), e.chimera_result_len()));
+        const parsed = JSON.parse(out);
+        if (status !== 0) throw new Error(parsed.error || `${fn} Fehler`);
+        return parsed;
+    }
+
+    function makeSyllable(text, onsetIpas, nucleusIpa, stress, wordEnd, phraseEnd) {
+        return {
+            text,
+            onset: onsetIpas.map(ipa => ({ ipa })),
+            nucleus: { ipa: nucleusIpa, stress },
+            coda: [],
+            stress,
+            wordEnd,
+            phraseEnd
+        };
+    }
+
+    function buildTestPlan() {
+        const notes = [
+            { midi: 57, beats: 0.55, syl: makeSyllable('jo', ['j'], 'o', 1, false, false) },
+            { midi: 59, beats: 0.50, syl: makeSyllable('o', [], 'o', 0, false, false) },
+            { midi: 66, beats: 0.75, syl: makeSyllable('hi', ['h'], 'i', 1, false, false) },
+            { midi: 57, beats: 1.15, syl: makeSyllable('du', ['d'], 'u', 1, true, true) }
+        ];
+        const plan = callWasm('planSong', {
+            notes: notes.map(n => ({ midi: n.midi, beats: n.beats, syl: n.syl })),
+            options: { body: { female: 0.25, child: 0 }, bpm: 128, t0: 0, vibrato: 42 }
+        });
+        return plan;
+    }
+
+    async function measureAnalyserPeak(ctx, sourceNode, durationMs) {
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        sourceNode.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        let peak = 0;
+        const start = performance.now();
+        while (performance.now() - start < durationMs) {
+            analyser.getFloatTimeDomainData(buf);
+            for (let i = 0; i < buf.length; i++) {
+                const a = Math.abs(buf[i]);
+                if (a > peak) peak = a;
+            }
+            await new Promise(r => setTimeout(r, 40));
+        }
+        try { sourceNode.disconnect(analyser); } catch (_) {}
+        return peak;
+    }
+
+    async function playToneChord(ctx, freqs = [261.63, 329.63, 392.0], durSec = 0.75) {
+        if (ctx.state === 'suspended') await ctx.resume();
+        const master = ctx.createGain();
+        const now = ctx.currentTime;
+        master.gain.setValueAtTime(0.001, now);
+        master.gain.linearRampToValueAtTime(0.25, now + 0.04);
+        master.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+        master.connect(ctx.destination);
+
+        const oscs = freqs.map(f => {
+            const o = ctx.createOscillator();
+            o.type = 'triangle';
+            o.frequency.value = f;
+            o.connect(master);
+            o.start(now);
+            o.stop(now + durSec + 0.03);
+            return o;
+        });
+
+        const peak = await measureAnalyserPeak(ctx, master, Math.min(450, durSec * 1000));
+        await new Promise(r => setTimeout(r, Math.max(50, durSec * 1000 - 400)));
+        oscs.forEach(o => { try { o.disconnect(); } catch (_) {} });
+        try { master.disconnect(); } catch (_) {}
+        return peak;
+    }
+
+    // TEST 1
+    async function runTest1() {
+        clearLog('log-t1');
+        setBadge('badge-t1', 'Läuft…', 'warn');
+        try {
+            const ctx = getBaseCtx();
+            if (ctx.state === 'suspended') await ctx.resume();
+            appendLog('log-t1', `AudioContext state=${ctx.state}, sampleRate=${ctx.sampleRate} Hz, sinkId="${ctx.sinkId || 'default'}"`);
+            const peak = await playToneChord(ctx, [261.63, 329.63, 392.0], 0.8);
+            results.t1 = { state: ctx.state, sampleRate: ctx.sampleRate, analyserPeak: Number(peak.toFixed(4)) };
+            appendLog('log-t1', `C-Dur Basis-Ton abgespielt. Analyser Peak=${results.t1.analyserPeak}`);
+            setBadge('badge-t1', peak > 0.01 ? 'DSP OK – Bitte JA/NEIN klicken' : 'Peak 0!', peak > 0.01 ? 'ok' : 'err');
+        } catch (e) {
+            results.t1 = { error: e.message || String(e) };
+            appendLog('log-t1', `FEHLER: ${results.t1.error}`);
+            setBadge('badge-t1', 'Fehler', 'err');
+        }
+        refreshReport();
+    }
+
+    // TEST 2a: Minimal JS AudioWorklet (NO WASM)
+    async function runTest2a() {
+        setBadge('badge-t2', '2a läuft…', 'warn');
+        appendLog('log-t2', '--- Starte Test 2a: Minimal-JS-AudioWorklet (330 Hz Sinus, kein WASM) ---');
+        let wCtx = null;
+        let blobUrl = null;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            wCtx = new AudioCtx();
+            const resumeP = wCtx.state === 'suspended' ? wCtx.resume().catch(() => {}) : Promise.resolve();
+            await resumeP;
+            const code = `
+                class PingWorklet extends AudioWorkletProcessor {
+                    constructor() { super(); this.phase = 0; }
+                    process(_in, outputs) {
+                        const out = outputs[0][0];
+                        for (let i = 0; i < out.length; i++) {
+                            out[i] = Math.sin(this.phase) * 0.18;
+                            this.phase += 2 * Math.PI * 330 / sampleRate;
+                        }
+                        if (outputs[0][1]) outputs[0][1].set(out);
+                        return true;
+                    }
+                }
+                registerProcessor('diag-ping', PingWorklet);
+            `;
+            blobUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+            await wCtx.audioWorklet.addModule(blobUrl);
+            const node = new AudioWorkletNode(wCtx, 'diag-ping');
+            node.connect(wCtx.destination);
+            const peak = await measureAnalyserPeak(wCtx, node, 650);
+            node.disconnect();
+
+            // Check if AudioContext still emits normal oscillator after AudioWorklet!
+            const postPingPeak = await playToneChord(wCtx, [523.25], 0.35);
+            results.t2a = {
+                state: wCtx.state,
+                sampleRate: wCtx.sampleRate,
+                workletPeak: Number(peak.toFixed(4)),
+                postOscPeak: Number(postPingPeak.toFixed(4))
+            };
+            appendLog('log-t2', `2a fertig: state=${wCtx.state}, WorkletPeak=${results.t2a.workletPeak}, PostOscPeak=${results.t2a.postOscPeak}`);
+            setBadge('badge-t2', '2a fertig (bitte JA/NEIN)', 'ok');
+        } catch (e) {
+            results.t2a = { error: e.message || String(e) };
+            appendLog('log-t2', `2a FEHLER: ${results.t2a.error}`);
+            setBadge('badge-t2', '2a Fehler', 'err');
+        } finally {
+            if (blobUrl) try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+            if (wCtx && wCtx.state !== 'closed') try { await wCtx.close(); } catch (_) {}
+        }
+        refreshReport();
+    }
+
+    // TEST 2b: Real chimera-worklet.js + chimera.wasm
+    async function runTest2b() {
+        setBadge('badge-t2', '2b läuft…', 'warn');
+        appendLog('log-t2', '--- Starte Test 2b: Echtes chimera-worklet.js + chimera.wasm ---');
+        let wCtx = null;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            wCtx = new AudioCtx();
+            const resumeP = wCtx.state === 'suspended' ? wCtx.resume().catch(() => {}) : Promise.resolve();
+            await ensureWasm();
+            await resumeP;
+            const plan = buildTestPlan();
+
+            await wCtx.audioWorklet.addModule(WORKLET_URL);
+            const node = new AudioWorkletNode(wCtx, 'chimera', {
+                numberOfInputs: 0,
+                numberOfOutputs: 1,
+                outputChannelCount: [2],
+                processorOptions: { module: wasmMod }
+            });
+            const g = wCtx.createGain();
+            g.gain.value = 1.65;
+            node.connect(g);
+            g.connect(wCtx.destination);
+
+            let teleCount = 0;
+            let maxOutRms = 0;
+            let lastLoad = 0;
+            let workletErr = null;
+
+            await new Promise((resolve, reject) => {
+                const tmr = setTimeout(() => reject(new Error('Worklet ready Timeout (4s)')), 4000);
+                node.port.onmessage = (ev) => {
+                    const m = ev.data;
+                    if (!m) return;
+                    if (m.type === 'ready') {
+                        clearTimeout(tmr);
+                        resolve();
+                    } else if (m.type === 'telemetry') {
+                        teleCount++;
+                        if (m.t && m.t.outRms > maxOutRms) maxOutRms = m.t.outRms;
+                        lastLoad = Math.round((m.load || 0) * 100);
+                    } else if (m.type === 'error') {
+                        workletErr = m.message;
+                    }
+                };
+                if (typeof node.port.start === 'function') node.port.start();
+            });
+
+            node.port.postMessage({
+                type: 'schedule',
+                gestures: plan.gestures,
+                segments: plan.segments,
+                end: plan.end,
+                id: 1,
+                replace: true,
+                lead: 0.03
+            });
+
+            const analyserPeak = await measureAnalyserPeak(wCtx, g, Math.min(2400, (plan.end + 0.2) * 1000));
+            try { node.port.postMessage({ type: 'stopSpeech' }); node.disconnect(); g.disconnect(); } catch (_) {}
+
+            appendLog('log-t2', '2b Jodel beendet -> spiele jetzt 523 Hz Nach-Ping auf demselben AudioContext…');
+            const postPingPeak = await playToneChord(wCtx, [523.25], 0.45);
+
+            results.t2b = {
+                state: wCtx.state,
+                sampleRate: wCtx.sampleRate,
+                teleCount,
+                maxOutRms: Number(maxOutRms.toFixed(4)),
+                workletLoadPct: lastLoad,
+                analyserPeak: Number(analyserPeak.toFixed(4)),
+                postOscPeak: Number(postPingPeak.toFixed(4)),
+                workletErr
+            };
+            appendLog('log-t2', `2b fertig: tele=${teleCount}, maxOutRms=${results.t2b.maxOutRms}, cpuLoad=${lastLoad}%, AnalyserPeak=${results.t2b.analyserPeak}, PostPingPeak=${results.t2b.postOscPeak}${workletErr ? ', ERR=' + workletErr : ''}`);
+            setBadge('badge-t2', '2b fertig (bitte JA/NEIN)', 'ok');
+        } catch (e) {
+            results.t2b = { error: e.message || String(e) };
+            appendLog('log-t2', `2b FEHLER: ${results.t2b.error}`);
+            setBadge('badge-t2', '2b Fehler', 'err');
+        } finally {
+            if (wCtx && wCtx.state !== 'closed') try { await wCtx.close(); } catch (_) {}
+        }
+        refreshReport();
+    }
+
+    // Worker Helper for Test 3 & Test 4
+    function createBenchWorker() {
+        const lines = [
+            '"use strict";',
+            'var CONTROL_KEYS = ["jaw","tbX","tbY","ttX","ttY","ttCurl","root","lipAp","lipProt","lipWidth","labiodental","velum","larynx","epilarynx","ventricular","lateral","dorsum","abduction","closure","breath","f0","vibrato"];',
+            'var KEY_INDEX = {}; for (var ki = 0; ki < CONTROL_KEYS.length; ki++) KEY_INDEX[CONTROL_KEYS[ki]] = ki;',
+            'var GESTURE_RECORD = 272, LABEL_CAP = 24, MAX_GESTURES = 4000;',
+            'var enc = new TextEncoder();',
+            'function writeGestures(buf, at, gestures) {',
+            '  var n = Math.min(gestures.length, MAX_GESTURES);',
+            '  var dv = new DataView(buf, at, n * GESTURE_RECORD);',
+            '  var bytes = new Uint8Array(buf, at, n * GESTURE_RECORD);',
+            '  for (var i = 0; i < n; i++) {',
+            '    var g = gestures[i], o = i * GESTURE_RECORD;',
+            '    var head = [g.t0, g.t1, g.rampIn, g.rampOut, g.strength, g.speed == null ? NaN : g.speed, g.releaseHold == null ? NaN : g.releaseHold, g.tag == null ? NaN : g.tag];',
+            '    for (var j = 0; j < 8; j++) dv.setFloat64(o + j * 8, head[j], true);',
+            '    for (var k = 0; k < CONTROL_KEYS.length; k++) dv.setFloat64(o + 64 + k * 8, NaN, true);',
+            '    if (g.targets) {',
+            '      var keys = Object.keys(g.targets);',
+            '      for (var t = 0; t < keys.length; t++) {',
+            '        var key = keys[t], val = g.targets[key], idx = KEY_INDEX[key];',
+            '        if (idx !== undefined && val !== undefined) dv.setFloat64(o + 64 + idx * 8, val, true);',
+            '      }',
+            '    }',
+            '    if (g.label === undefined) { bytes[o + 240] = 255; }',
+            '    else { var b = enc.encode(String(g.label)).slice(0, LABEL_CAP); bytes[o + 240] = b.length; bytes.set(b, o + 241); }',
+            '  }',
+            '  return n;',
+            '}',
+            'self.onmessage = function(ev) {',
+            '  var d = ev.data;',
+            '  try {',
+            '    var inst = new WebAssembly.Instance(d.module, {});',
+            '    var x = inst.exports;',
+            '    var sr = d.sampleRate;',
+            '    var h = x.engine_new(sr);',
+            '    var n = writeGestures(x.memory.buffer, x.engine_records(h), d.gestures || []);',
+            '    x.engine_schedule(h, n, 0.03, 1);',
+            '    var total = Math.ceil(d.seconds * sr);',
+            '    var pcm = d.returnPcm ? new Float32Array(total) : null;',
+            '    var CHUNK = 128;',
+            '    var t0 = performance.now();',
+            '    var peak = 0;',
+            '    for (var off = 0; off < total; off += CHUNK) {',
+            '      var len = Math.min(CHUNK, total - off);',
+            '      var p = x.engine_render(h, len);',
+            '      var raw = new Float32Array(x.memory.buffer, p, len);',
+            '      for (var i = 0; i < len; i++) {',
+            '        var s = raw[i];',
+            '        var v = (Number.isFinite(s) && s >= -4 && s <= 4) ? s : 0;',
+            '        var av = Math.abs(v); if (av > peak) peak = av;',
+            '        if (pcm) pcm[off + i] = v;',
+            '      }',
+            '    }',
+            '    var dt = performance.now() - t0;',
+            '    var xfer = pcm ? [pcm.buffer] : [];',
+            '    self.postMessage({ ok: true, id: d.id, sampleRate: sr, seconds: d.seconds, renderMs: dt, ratio: dt / (d.seconds * 1000), peak: peak, pcm: pcm }, xfer);',
+            '  } catch (err) {',
+            '    self.postMessage({ ok: false, id: d.id, sampleRate: d.sampleRate, error: err && err.message ? err.message : String(err) });',
+            '  }',
+            '};'
+        ];
+        const blobUrl = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'application/javascript' }));
+        const worker = new Worker(blobUrl);
+        return {
+            run(task) {
+                return new Promise((resolve) => {
+                    worker.onmessage = (ev) => resolve(ev.data);
+                    worker.onerror = (err) => resolve({ ok: false, error: err.message || 'Worker Error' });
+                    worker.postMessage(task);
+                });
+            },
+            dispose() {
+                try { worker.terminate(); } catch (_) {}
+                try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+            }
+        };
+    }
+
+    function playAudioBuffer(ctx, pcm, sr) {
+        if (!pcm || !ctx) return null;
+        const buf = ctx.createBuffer(1, pcm.length, sr);
+        if (typeof buf.copyToChannel === 'function') buf.copyToChannel(pcm, 0);
+        else buf.getChannelData(0).set(pcm);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        g.gain.value = 1.65;
+        src.connect(g);
+        g.connect(ctx.destination);
+        src.start();
+        return { src, durMs: buf.duration * 1000 };
+    }
+
+    // TEST 3: Pure Worker WASM Benchmark + Playback
+    async function runTest3() {
+        clearLog('log-t3');
+        setBadge('badge-t3', 'Bench läuft…', 'warn');
+        let bw = null;
+        try {
+            const ctx = getBaseCtx();
+            const resumeP = ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : Promise.resolve();
+            await ensureWasm();
+            await resumeP;
+            const plan = buildTestPlan();
+
+            bw = createBenchWorker();
+            const rates = [48000, 32000, 24000];
+            results.t3 = { benchmarks: {}, fullPlay: null };
+
+            for (const sr of rates) {
+                appendLog('log-t3', `Rendere 1,0 s Chimera WASM @ ${sr} Hz (ohne Animation)…`);
+                const res = await bw.run({ id: `sr-${sr}`, module: wasmMod, sampleRate: sr, seconds: 1.0, gestures: plan.gestures, returnPcm: false });
+                if (res.ok) {
+                    results.t3.benchmarks[sr] = {
+                        renderMs: Math.round(res.renderMs),
+                        ratio: Number(res.ratio.toFixed(2)),
+                        peak: Number(res.peak.toFixed(4))
+                    };
+                    appendLog('log-t3', `  ✓ ${sr} Hz: ${Math.round(res.renderMs)} ms für 1000 ms (${res.ratio.toFixed(2)}× Echtzeit), Peak=${res.peak.toFixed(3)}`);
+                } else {
+                    results.t3.benchmarks[sr] = { error: res.error };
+                    appendLog('log-t3', `  ✗ ${sr} Hz FEHLER: ${res.error}`);
+                }
+            }
+
+            // Pick fastest supported rate for full ~2.2s render
+            const playRate = (results.t3.benchmarks[24000] && !results.t3.benchmarks[24000].error) ? 24000 : 32000;
+            const totalSec = Math.min(4.0, Math.max(1.8, (plan.end || 2.0) + 0.25));
+            appendLog('log-t3', `Rendere kompletten Test-Jodel (${totalSec.toFixed(2)} s @ ${playRate} Hz)…`);
+            const full = await bw.run({ id: 'full', module: wasmMod, sampleRate: playRate, seconds: totalSec, gestures: plan.gestures, returnPcm: true });
+            if (full.ok && full.pcm) {
+                lastRenderedBuffer = { pcm: full.pcm, sr: playRate };
+                document.getElementById('btn-t3-replay').disabled = false;
+                results.t3.fullPlay = {
+                    sampleRate: playRate,
+                    seconds: Number(totalSec.toFixed(2)),
+                    renderMs: Math.round(full.renderMs),
+                    ratio: Number(full.ratio.toFixed(2)),
+                    peak: Number(full.peak.toFixed(4))
+                };
+                appendLog('log-t3', `  ▶ Spiele jetzt komplett vorgerenderten Jodel ab (${Math.round(full.renderMs)} ms Renderzeit, Peak=${full.peak.toFixed(3)})…`);
+                playAudioBuffer(ctx, full.pcm, playRate);
+                setBadge('badge-t3', `${playRate} Hz (${full.ratio.toFixed(2)}×) – Bitte JA/NEIN`, full.ratio <= 1.2 ? 'ok' : 'warn');
+            } else {
+                appendLog('log-t3', `Komplett-Render FEHLER: ${full.error || 'unbekannt'}`);
+                setBadge('badge-t3', 'Fehler', 'err');
+            }
+        } catch (e) {
+            results.t3 = { error: e.message || String(e) };
+            appendLog('log-t3', `FEHLER: ${results.t3.error}`);
+            setBadge('badge-t3', 'Fehler', 'err');
+        } finally {
+            if (bw) bw.dispose();
+        }
+        refreshReport();
+    }
+
+    // TEST 4: Anatomy Canvas Impact
+    async function runTest4() {
+        clearLog('log-t4');
+        setBadge('badge-t4', 'Läuft (2,5 s)…', 'warn');
+        let ctrl = null;
+        let rafId = 0;
+        let bw = null;
+        try {
+            await ensureWasm();
+            const plan = buildTestPlan();
+            const canvas = document.getElementById('diag-anatomy-canvas');
+            if (!window.ChimeraAnatomy || typeof window.ChimeraAnatomy.mountAnatomyCanvas !== 'function') {
+                throw new Error('ChimeraAnatomy nicht geladen.');
+            }
+
+            appendLog('log-t4', 'Starte ungedrosselte [VOX]-Animation (wie in audio.js) + messe Frame-Dauer & Worker gleichzeitig…');
+            ctrl = await window.ChimeraAnatomy.mountAnatomyCanvas(canvas, wasmBytes, () => ({
+                telemetry: null,
+                body: { female: 0.25, child: 0 },
+                sampleRate: 48000,
+                syllableLabel: '/o/ TEST'
+            }));
+
+            const gaps = [];
+            let lastT = performance.now();
+            const measureLoop = (now) => {
+                gaps.push(now - lastT);
+                lastT = now;
+                rafId = requestAnimationFrame(measureLoop);
+            };
+            rafId = requestAnimationFrame(measureLoop);
+
+            bw = createBenchWorker();
+            const workerPromise = bw.run({ id: 'with-anim', module: wasmMod, sampleRate: 24000, seconds: 1.0, gestures: plan.gestures, returnPcm: false });
+            await new Promise(r => setTimeout(r, 2500));
+            const wRes = await workerPromise;
+
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+            if (ctrl) { ctrl.destroy(); ctrl = null; }
+
+            const validGaps = gaps.slice(2); // skip first warmup frame
+            const avgGap = validGaps.length ? validGaps.reduce((a, b) => a + b, 0) / validGaps.length : 0;
+            const maxGap = validGaps.length ? Math.max(...validGaps) : 0;
+            const slowFrames = validGaps.filter(g => g > 30).length;
+            const fps = avgGap > 0 ? 1000 / avgGap : 0;
+
+            results.t4 = {
+                canvasBackingPx: `${canvas.width}x${canvas.height}`,
+                framesCaptured: validGaps.length,
+                avgFrameMs: Number(avgGap.toFixed(1)),
+                maxFrameMs: Number(maxGap.toFixed(1)),
+                fps: Number(fps.toFixed(1)),
+                slowFramesOver30ms: slowFrames,
+                worker24kDuringAnimMs: wRes && wRes.ok ? Math.round(wRes.renderMs) : 'ERR'
+            };
+            appendLog('log-t4', `Canvas ${results.t4.canvasBackingPx}: avg=${results.t4.avgFrameMs} ms/Frame (${results.t4.fps} FPS), max=${results.t4.maxFrameMs} ms, Frames>30ms=${slowFrames}/${validGaps.length}`);
+            appendLog('log-t4', `24 kHz Worker (1,0 s) WÄHREND [VOX]-Animation: ${results.t4.worker24kDuringAnimMs} ms`);
+            setBadge('badge-t4', `${results.t4.avgFrameMs} ms/Frame (${results.t4.fps} FPS)`, avgGap > 35 ? 'err' : 'ok');
+        } catch (e) {
+            results.t4 = { error: e.message || String(e) };
+            appendLog('log-t4', `FEHLER: ${results.t4.error}`);
+            setBadge('badge-t4', 'Fehler', 'err');
+        } finally {
+            if (rafId) cancelAnimationFrame(rafId);
+            if (ctrl) try { ctrl.destroy(); } catch (_) {}
+            if (bw) bw.dispose();
+        }
+        refreshReport();
+    }
+
+    async function runPostCheck() {
+        try {
+            const ctx = getBaseCtx();
+            const peak = await playToneChord(ctx, [440], 0.45);
+            results.postCheck = { state: ctx.state, analyserPeak: Number(peak.toFixed(4)) };
+            appendLog('log-t1', `[Nachcheck nach allen Tests] 440 Hz State=${ctx.state}, AnalyserPeak=${results.postCheck.analyserPeak}`);
+        } catch (e) {
+            results.postCheck = { error: e.message || String(e) };
+        }
+        refreshReport();
+    }
+
+    function refreshReport() {
+        const lines = [
+            '=== SoundOfLandscape Audio & Chimera Diagnose ===',
+            `Zeit: ${new Date().toISOString()}`,
+            `Browser: ${results.env.browser} | OS: ${results.env.platform} | Kerne: ${results.env.cores} | DPR: ${results.env.devicePixelRatio}`,
+            `Kontext: ${results.env.origin} | SecureContext=${results.env.isSecureContext} | AudioWorklet=${results.env.hasAudioWorklet}`,
+            '',
+            `[1] Basis-Ton:       Gehört=${results.userAnswers.t1Heard} | Data=${JSON.stringify(results.t1)}`,
+            `[2a] Mini-Worklet:   Gehört=${results.userAnswers.t2aHeard} | Data=${JSON.stringify(results.t2a)}`,
+            `[2b] Chimera-Worklet: Jodel=${results.userAnswers.t2bHeard} | NachPing=${results.userAnswers.t2bPostPing} | Data=${JSON.stringify(results.t2b)}`,
+            `[3] WASM ohne Anim.: JodelSauber=${results.userAnswers.t3Heard} | Data=${JSON.stringify(results.t3)}`,
+            `[4] [VOX]-Animation: Data=${JSON.stringify(results.t4)}`,
+            `[5] Nachcheck 440Hz: Data=${JSON.stringify(results.postCheck)}`
+        ];
+        document.getElementById('report-box').value = lines.join('\n');
+    }
+
+    document.getElementById('btn-t1').addEventListener('click', runTest1);
+    document.getElementById('btn-t2a').addEventListener('click', runTest2a);
+    document.getElementById('btn-t2b').addEventListener('click', runTest2b);
+    document.getElementById('btn-t3').addEventListener('click', runTest3);
+    document.getElementById('btn-t3-replay').addEventListener('click', async () => {
+        if (!lastRenderedBuffer) return;
+        const ctx = getBaseCtx();
+        if (ctx.state === 'suspended') await ctx.resume();
+        playAudioBuffer(ctx, lastRenderedBuffer.pcm, lastRenderedBuffer.sr);
+    });
+    document.getElementById('btn-t4').addEventListener('click', runTest4);
+    document.getElementById('btn-postcheck').addEventListener('click', runPostCheck);
+
+    document.getElementById('btn-run-all').addEventListener('click', async () => {
+        const btn = document.getElementById('btn-run-all');
+        btn.disabled = true;
+        try {
+            // AudioWorklet-Tests laufen am Ende vor Nachcheck 5,
+            // damit ein blockiertes Edge-Worklet die Tests 1/3/4 nicht vorab stört.
+            const ctx = getBaseCtx();
+            if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+            await runTest1();
+            await new Promise(r => setTimeout(r, 350));
+            await runTest3();
+            await new Promise(r => setTimeout(r, 2500));
+            await runTest4();
+            await new Promise(r => setTimeout(r, 350));
+            await runTest2a();
+            await new Promise(r => setTimeout(r, 350));
+            await runTest2b();
+            await new Promise(r => setTimeout(r, 350));
+            await runPostCheck();
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    document.querySelectorAll('button[data-q]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const q = btn.getAttribute('data-q');
+            const v = btn.getAttribute('data-v');
+            results.userAnswers[q] = v;
+            document.querySelectorAll(`button[data-q="${q}"]`).forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            refreshReport();
+        });
+    });
+
+    document.getElementById('btn-copy').addEventListener('click', async () => {
+        const box = document.getElementById('report-box');
+        box.select();
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(box.value);
+            } else {
+                document.execCommand('copy');
+            }
+            const btn = document.getElementById('btn-copy');
+            const orig = btn.textContent;
+            btn.textContent = '✓ Kopiert!';
+            setTimeout(() => { btn.textContent = orig; }, 1500);
+        } catch (_) {}
+    });
+
+    detectEnv();
+})();
+</script>
+</body>
+</html>
