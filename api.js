@@ -799,6 +799,7 @@ window.loadVinyl = function() {
             }
 
             window.vinylArray = expandedArray;
+            window.vinylSegments = [];
 
             // Check if is_ai and ai_sound are present at the top level (Chimera only; legacy presets ignored)
             let loadedVinylJodel = null;
@@ -853,6 +854,9 @@ window.loadVinyl = function() {
                 }
             }
 
+            if (window.PrismAppBridge && typeof window.PrismAppBridge.onVinylGenerated === 'function') {
+                window.PrismAppBridge.onVinylGenerated();
+            }
             window.drawVinylCanvas();
             alert(t.alert_vinyl_loaded || "Vinyl geladen!");
         } catch(e) {

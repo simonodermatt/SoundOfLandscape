@@ -282,6 +282,10 @@ window.confirmReliefLine = function() {
                 datum: new Date().toLocaleDateString(),
                 lat: (reliefStart.lat + reliefEnd.lat) / 2,
                 lng: (reliefStart.lng + reliefEnd.lng) / 2,
+                geoLine: {
+                    start: { lat: reliefStart.lat, lng: reliefStart.lng },
+                    end: { lat: reliefEnd.lat, lng: reliefEnd.lng }
+                },
                 is_relief: true,
                 // We'll store the data somewhere accessible, e.g., in a global cache
                 kurve_y_array: JSON.stringify(normalizedArray)

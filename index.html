@@ -641,7 +641,7 @@
                                 <div class="te-tooltip" id="tt_vinyl_mutation"><span class="tt-label" id="lbl_mutation">Mutation: </span><span id="tt_val_vinyl_mutation">1.0</span><span class="tt-unit"></span></div>
                                 <div class="fader-icon-container">⚄</div>
                                 <div class="fader-container" id="mutation-fader-container">
-                                    <input type="range" id="range_vinyl_mutation" aria-label="Vinyl Mutation" class="te-fader" min="0.5" max="1.5" step="0.1" value="1.0" oninput="document.getElementById('tt_val_vinyl_mutation').innerText = parseFloat(this.value).toFixed(1); if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence();" />
+                                    <input type="range" id="range_vinyl_mutation" aria-label="Vinyl Mutation" class="te-fader" min="0.5" max="1.5" step="0.1" value="1.0" oninput="document.getElementById('tt_val_vinyl_mutation').innerText = parseFloat(this.value).toFixed(1); if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence(); if(window.PrismAppBridge) window.PrismAppBridge.onVinylGenerated();" />
                                 </div>
                             </div>
                         </div>
@@ -653,13 +653,16 @@
                                 <canvas id="vinyl-overlay-canvas" width="200" height="200" style="position: absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></canvas>
                                 <canvas id="vinyl-anatomy-canvas" width="200" height="200" style="display:none; position: absolute; top:0; left:0; width:100%; height:100%; z-index:5; background:#09090b; border-radius:50%; pointer-events:none;"></canvas>
                             </div>
-                            <button type="button" id="btn-vinyl-vox-toggle" onclick="if(window.toggleVinylAnatomyView){window.toggleVinylAnatomyView();}else if(window.startVinylAnatomyView){const c=document.getElementById('vinyl-anatomy-canvas'); if(c && c.style.display==='block'){c.style.display='none';}else{window.startVinylAnatomyView();}}" class="px-3 py-1 bg-surface-rack border border-border-hardware text-text-chalk hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">[ VOX ]</button>
+                            <div class="flex items-center gap-2">
+                                <button type="button" id="btn-vinyl-vox-toggle" onclick="if(window.toggleVinylAnatomyView){window.toggleVinylAnatomyView();}else if(window.startVinylAnatomyView){const c=document.getElementById('vinyl-anatomy-canvas'); if(c && c.style.display==='block'){c.style.display='none';}else{window.startVinylAnatomyView();}}" class="px-3 py-1 bg-surface-rack border border-border-hardware text-text-chalk hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">[ VOX ]</button>
+                                <button type="button" id="btn-vinyl-prism-toggle" onclick="if(window.PrismAppBridge) window.PrismAppBridge.toggleVinylPrism();" class="px-3 py-1 bg-surface-rack border border-border-hardware text-text-chalk hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">[ PRISM ]</button>
+                            </div>
                         </div>
 
                         <!-- Selectors & Chimera Jodel Strip -->
                         <div class="vinyl-side-params">
                             <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2">
-                                <select id="sel_vinyl_octaves" aria-label="Vinyl Oktaven" onchange="if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence();" class="w-full border border-border-hardware bg-cavity-black text-secondary px-2.5 py-2 outline-none cursor-pointer uppercase text-[11px]">
+                                <select id="sel_vinyl_octaves" aria-label="Vinyl Oktaven" onchange="if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence(); if(window.PrismAppBridge) window.PrismAppBridge.onVinylGenerated();" class="w-full border border-border-hardware bg-cavity-black text-secondary px-2.5 py-2 outline-none cursor-pointer uppercase text-[11px]">
                                     <option value="1">1 Oktave</option>
                                     <option value="2">2 Oktaven</option>
                                     <option value="3">3 Oktaven</option>
@@ -667,7 +670,7 @@
                                     <option value="5">5 Oktaven</option>
                                     <option value="6">6 Oktaven</option>
                                 </select>
-                                <select id="sel_vinyl_scale" aria-label="Vinyl Tonleiter" onchange="if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence();" class="w-full border border-border-hardware bg-cavity-black text-secondary px-2.5 py-2 outline-none cursor-pointer uppercase text-[11px]">
+                                <select id="sel_vinyl_scale" aria-label="Vinyl Tonleiter" onchange="if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence(); if(window.PrismAppBridge) window.PrismAppBridge.onVinylGenerated();" class="w-full border border-border-hardware bg-cavity-black text-secondary px-2.5 py-2 outline-none cursor-pointer uppercase text-[11px]">
                                     <option value="major">Dur</option>
                                     <option value="minor">Moll</option>
                                     <option value="lydian">Lydisch</option>
@@ -675,7 +678,7 @@
                                     <option value="pentatonic" selected>Pentatonik</option>
                                     <option value="hirajoshi">Hirajōshi</option>
                                 </select>
-                                <select id="sel_vinyl_wave" aria-label="Vinyl Wellenform" onchange="if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence();" class="w-full border border-border-hardware bg-cavity-black text-secondary px-2.5 py-2 outline-none cursor-pointer uppercase text-[11px]">
+                                <select id="sel_vinyl_wave" aria-label="Vinyl Wellenform" onchange="if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence(); if(window.PrismAppBridge) window.PrismAppBridge.onVinylGenerated();" class="w-full border border-border-hardware bg-cavity-black text-secondary px-2.5 py-2 outline-none cursor-pointer uppercase text-[11px]">
                                     <option value="sine">Sinus</option>
                                     <option value="triangle">Dreieck</option>
                                     <option value="sawtooth">Sägezahn</option>
@@ -686,6 +689,11 @@
                                     <option value="detuned_saw">Verstimmte Säge</option>
                                     <option value="noise">Rauschen</option>
                                     <option value="warm_paper">Warm Paper</option>
+                                    <option value="prism_orchestra">Prism: Full Orchestra</option>
+                                    <option value="prism_studio">Prism: Studio Pad</option>
+                                    <option value="prism_gothic">Prism: Gothic Organ</option>
+                                    <option value="prism_warm">Prism: Analog Warm</option>
+                                    <option value="prism_glass">Prism: Glass Chime</option>
                                 </select>
                             </div>
 
@@ -737,6 +745,8 @@
                         <span data-i18n="vinyl_btn_save" class="text-[9px] font-bold uppercase tracking-wider">SAVE</span>
                     </button>
                 </div>
+
+                <div id="vinyl-prism-panel" style="display:none;" class="mt-3"></div>
 
                 <!-- Bottom Desktop Split: MIDI K.O. II + Vinyl Cuts -->
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
@@ -988,10 +998,14 @@
 <script src="lang.js?v=13"></script>
 <script src="exporter.js?v=4"></script>
 <script src="api.js?v=15"></script>
-<script src="audio.js?v=13"></script>
+<script src="audio.js?v=14"></script>
 <script src="relief.js?v=2"></script>
 <script src="midi.js?v=2"></script>
-<script src="ui.js?v=24"></script>
+<script src="prismChordEngine.js?v=2"></script>
+<script src="prismSynthEngine.js?v=1"></script>
+<script src="prismVisualiser.js?v=2"></script>
+<script src="prismAppBridge.js?v=2"></script>
+<script src="ui.js?v=25"></script>
 <script src="pwa.js?v=3"></script>
 
 <!-- Non-conflicting Shell Fallbacks (overridden if Stage 2 JS defines them) -->
