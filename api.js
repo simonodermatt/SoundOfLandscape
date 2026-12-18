@@ -21,6 +21,33 @@ function escapeHTML(str) {
     }[tag]));
 }
 
+const OFFLINE_PANORAMAS_KEY = 'sol_offline_panoramas_v1';
+
+function isBrowserOffline() {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function saveOfflineJson(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch (_) {}
+}
+
+function readOfflineJson(key) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function guardOfflineWrite(actionLabel) {
+    if (!isBrowserOffline()) return false;
+    alert(`Offline-Modus: ${actionLabel} erfordert eine aktive Internetverbindung.`);
+    return true;
+}
+
 function getUserId() {
     let id = localStorage.getItem('pano_user_id');
     if (!id) {
@@ -135,7 +162,11 @@ window.loadPresets = async function(panoId) {
         container.innerHTML = html;
     } catch(e) { 
         console.error("loadPresets error:", e);
-        container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>"; 
+        if (isBrowserOffline()) {
+            container.innerHTML = "<div style='font-size:11px; color:#888;'>Offline — Presets für diesen Standort nicht gecached.</div>";
+        } else {
+            container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>";
+        }
     }
 };
 
@@ -263,6 +294,7 @@ window.loadSelectedPreset = function(panoId) {
 };
 
 window.savePreset = async function(panoId) {
+    if (guardOfflineWrite("Speichern von Presets")) return;
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     let name = getUserName();
     
@@ -341,6 +373,7 @@ window.savePreset = async function(panoId) {
 };
 
 window.deletePreset = async function(presetId, panoId) {
+    if (guardOfflineWrite("Löschen von Presets")) return;
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
     if(!confirm(t.alert_delete || "Möchtest du dieses Preset wirklich löschen?")) return;
     try {
@@ -519,8 +552,18 @@ window.loadPanoramas = async function() {
             throw new Error(`HTTP ${res.status}: ${res.statusText}`);
         }
         let data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+            saveOfflineJson(OFFLINE_PANORAMAS_KEY, data);
+        }
         processPanoramaData(data);
     } catch (err) {
+        const cachedData = readOfflineJson(OFFLINE_PANORAMAS_KEY);
+        if (Array.isArray(cachedData) && cachedData.length > 0) {
+            console.info("[Offline] Lade Panoramen aus lokalem Offline-Speicher.");
+            window._solLoadedOffline = true;
+            processPanoramaData(cachedData);
+            return;
+        }
         console.error("Fehler beim Abrufen der Panoramen aus Supabase:", err);
     }
 };
@@ -528,6 +571,7 @@ window.loadPanoramas = async function() {
 window.ladePanoramenAusSheet = window.loadPanoramas;
 
 window.saveVinyl = async function() {
+    if (guardOfflineWrite("Speichern von Vinyls")) return;
     if (!window.vinylArray || window.vinylArray.length === 0) {
         const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
         alert(t.alert_gen_vinyl_array_first || "Bitte generiere zuerst das Vinyl-Array!");
@@ -682,7 +726,11 @@ window.loadVinylPresets = async function() {
         container.innerHTML = html;
     } catch(e) {
         console.error("loadVinylPresets error:", e);
-        container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>";
+        if (isBrowserOffline()) {
+            container.innerHTML = "<div style='font-size:11px; color:#888;'>Offline — Vinyls nicht gecached.</div>";
+        } else {
+            container.innerHTML = "<div style='font-size:11px; color:#FF4D4D;'>Fehler beim Laden.</div>";
+        }
     }
 };
 
@@ -803,6 +851,7 @@ window.loadVinyl = function() {
 };
 
 window.deleteVinylPreset = async function(presetId) {
+    if (guardOfflineWrite("Löschen von Vinyls")) return;
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
 
     if(!confirm("Möchtest du dieses Vinyl wirklich löschen?")) return;
@@ -828,6 +877,16 @@ window.deleteVinylPreset = async function(presetId) {
 // Supabase Realtime (WebSocket Live-Subscriptions für Presets & Panoramen)
 // -----------------------------------------------------------------------------
 window.initAppRealtime = function() {
+    if (isBrowserOffline()) {
+        if (!window._appRealtimeOnlineHooked && typeof window.addEventListener === 'function') {
+            window._appRealtimeOnlineHooked = true;
+            window.addEventListener('online', () => {
+                window._appRealtimeOnlineHooked = false;
+                window.initAppRealtime();
+            }, { once: true });
+        }
+        return;
+    }
     if (!window.supabase) {
         console.warn("[App Realtime] Supabase CDN Client nicht geladen.");
         return;

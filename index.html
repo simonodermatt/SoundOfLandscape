@@ -5,11 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Sound of Landscape // Panorama Synthesizer</title>
 
-    <!-- Favicons -->
+    <!-- Favicons & PWA -->
     <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
     <link rel="shortcut icon" href="favicon.ico" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#ff6600" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SoundOfLandscape" />
+    <script>
+        window.__solDeferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', function (e) {
+            e.preventDefault();
+            window.__solDeferredInstallPrompt = e;
+        });
+    </script>
 
     <!-- Fonts & Icons -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,7 +36,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css" />
 
     <!-- Tailwind CDN + Teenage Engineering Hardware Tokens -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script id="tailwind-config">
         tailwind.config = {
             darkMode: "class",
@@ -149,6 +162,7 @@
             <div class="flex items-center gap-2 min-w-0">
                 <span class="w-2 h-2 rounded-full bg-primary-container animate-pulse shrink-0 shadow-[0_0_6px_#ff6600]"></span>
                 <span id="telemetry-status" class="text-text-dim truncate">STATUS: READY // CHIMERA JODEL</span>
+                <span id="pwa-net-badge" class="hidden"></span>
             </div>
             <div class="flex items-center gap-3 shrink-0">
                 <span id="telemetry-dataset" class="text-primary-container font-bold">-- STANDORTE</span>
@@ -217,6 +231,12 @@
                 </div>
 
                 <button type="button" id="user-display" onclick="changeUserName()" title="Namen ändern" class="hidden sm:inline-flex items-center bg-cavity-black border border-border-hardware px-2 py-1 text-[10px] text-secondary uppercase cursor-pointer hover:border-primary-container truncate max-w-[110px]">👤 Gast</button>
+
+                <button type="button" id="btn-install-app" onclick="window.handleInstallButtonClick && window.handleInstallButtonClick()" title="Als App installieren (Offline-fähig)" aria-label="App installieren" class="h-[30px] px-2 sm:px-2.5 inline-flex items-center gap-1 bg-cavity-black border border-primary-container/70 text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase tracking-wider cursor-pointer shrink-0 transition-none">
+                    <span id="btn-install-icon" class="material-symbols-outlined text-[15px]">install_desktop</span>
+                    <span class="hidden md:inline">APP INSTALL</span>
+                    <span class="md:hidden text-[9px]">APP</span>
+                </button>
 
                 <button type="button" id="btn-header-info" onclick="openInfoModal()" title="Projekt Info" aria-label="Projekt Info" class="w-[30px] h-[30px] inline-flex items-center justify-center bg-surface-rack border border-border-hardware text-text-chalk hover:border-primary-container hover:text-primary-container cursor-pointer">
                     <span class="material-symbols-outlined text-[16px]">info</span>
@@ -837,9 +857,12 @@
             <p><strong class="text-secondary">Chimera Jodel Vocal Synth:</strong> Die in Rust/WebAssembly laufende Vokal-Engine berechnet aus Gipfeln und Tälern dynamische Registerwechsel zwischen Bruststimme und Falsett-Jodel (inkl. M↔F Morphing, Jodelsprung-Intensität und Echtzeit-Anatomie-Ansicht <code>[ VOX ]</code>).</p>
             <p><strong class="text-tertiary">Hardware &amp; Export:</strong> Neben dem Horizont-Scanner und dem Vinyl Groove Scanner stehen Web-MIDI-Steuerung (Teenage Engineering K.O. II kompatibel) sowie WAV- und MIDI-Export zur Verfügung.</p>
         </div>
-        <div class="flex items-center justify-end gap-2 pt-2 border-t border-border-hardware">
-            <a href="impressum.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">IMPRESSUM</a>
-            <a href="datenschutz.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">DATENSCHUTZ</a>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-hardware">
+            <button type="button" id="btn-info-open-pwa" onclick="closeInfoModal(); if(window.openPwaModal) window.openPwaModal();" class="px-3 py-1.5 bg-cavity-black border border-primary-container/70 text-label-micro uppercase text-primary-container hover:bg-primary-container hover:text-cavity-black font-bold cursor-pointer">APP &amp; OFFLINE CACHE</button>
+            <div class="flex items-center gap-2">
+                <a href="impressum.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">IMPRESSUM</a>
+                <a href="datenschutz.html" class="px-3 py-1.5 bg-cavity-black border border-border-hardware text-label-micro uppercase text-text-chalk hover:border-primary-container">DATENSCHUTZ</a>
+            </div>
         </div>
     </div>
 </div>
@@ -867,6 +890,87 @@
     </div>
 </div>
 
+<!-- PWA Install & Offline Cache Modal -->
+<div id="modal-pwa-install" role="dialog" aria-modal="true" aria-labelledby="modal-pwa-title" style="display: none;" class="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this && window.closePwaModal) closePwaModal()">
+    <div class="bg-surface-rack border-2 border-primary-container max-w-lg w-full p-5 shadow-[6px_6px_0_#000] flex flex-col gap-3.5 max-h-[88vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-border-hardware pb-2">
+            <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 bg-primary-container"></span>
+                <h2 id="modal-pwa-title" class="font-headline-sm uppercase text-text-chalk">APP // INSTALL &amp; OFFLINE-MODUS</h2>
+            </div>
+            <button type="button" id="btn-close-pwa-modal" onclick="window.closePwaModal && closePwaModal()" class="w-8 h-8 bg-hazard-red text-cavity-black font-bold border border-cavity-black cursor-pointer">✕</button>
+        </div>
+
+        <!-- Status Strip -->
+        <div class="grid grid-cols-3 gap-2 text-[10px] uppercase">
+            <div class="bg-cavity-black border border-border-hardware p-2 flex flex-col gap-0.5">
+                <span class="text-text-dim">MODUS</span>
+                <span id="pwa-stat-mode" class="font-bold text-text-chalk">BROWSER-TAB</span>
+            </div>
+            <div class="bg-cavity-black border border-border-hardware p-2 flex flex-col gap-0.5">
+                <span class="text-text-dim">SERVICE WORKER</span>
+                <span id="pwa-stat-sw" class="font-bold text-secondary">AKTIV</span>
+            </div>
+            <div class="bg-cavity-black border border-border-hardware p-2 flex flex-col gap-0.5">
+                <span class="text-text-dim">NETZ</span>
+                <span id="pwa-stat-network" class="font-bold text-secondary">ONLINE</span>
+            </div>
+        </div>
+
+        <!-- Native Prompt Box -->
+        <div id="pwa-native-install-box" class="hidden bg-cavity-black border border-primary-container p-3.5 flex flex-col gap-2.5">
+            <p class="font-body-base text-xs text-text-chalk leading-relaxed">Installiere <strong class="text-primary-container">Sound of Landscape</strong> als eigenständige Desktop- oder Mobile-App mit schneller lokal gecachter Chimera-Engine.</p>
+            <button type="button" id="btn-pwa-native-trigger" onclick="window.triggerNativeInstall && triggerNativeInstall()" class="w-full py-2.5 px-4 bg-primary-container text-cavity-black font-bold text-xs uppercase tracking-wider border border-cavity-black shadow-[3px_3px_0_#000] hover:bg-primary cursor-pointer flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined text-[18px]">download</span>
+                <span>JETZT ALS APP INSTALLIEREN</span>
+            </button>
+        </div>
+
+        <!-- Platform Fallback Guide -->
+        <div id="pwa-platform-guide" class="bg-cavity-black border border-border-hardware p-3.5 flex flex-col gap-2">
+            <span class="text-[10px] font-bold uppercase text-primary-container tracking-wider">MANUELLE APP-INSTALLATION</span>
+            <p id="pwa-platform-guide-text" class="font-body-base text-xs text-text-chalk/90 leading-relaxed"></p>
+        </div>
+
+        <!-- Already Installed Box -->
+        <div id="pwa-already-installed-box" class="hidden bg-cavity-black border border-secondary/70 p-3 flex items-center gap-2 text-xs text-secondary">
+            <span class="material-symbols-outlined text-[18px]">check_circle</span>
+            <span>App läuft im Standalone-Modus — lokale Audio- &amp; Chimera-Engine aktiv.</span>
+        </div>
+
+        <!-- Offline Data Manager -->
+        <div id="pwa-offline-box" class="bg-cavity-black border border-border-hardware p-3.5 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-bold uppercase text-tertiary tracking-wider">OFFLINE-SPEICHER // PANORAMA-PAKET</span>
+                <button type="button" id="btn-refresh-cache-stats" onclick="window.refreshCacheStats && refreshCacheStats()" class="px-2 py-0.5 bg-surface-rack border border-border-hardware text-[9px] uppercase text-text-dim hover:text-text-chalk cursor-pointer">STATUS PRÜFEN</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10px]">
+                <div class="border border-border-hardware/70 px-2 py-1.5 bg-surface-rack/50">
+                    <span class="text-text-dim block">ENGINE &amp; SHELL</span>
+                    <strong id="pwa-cache-shell" class="text-text-chalk">--</strong>
+                </div>
+                <div class="border border-border-hardware/70 px-2 py-1.5 bg-surface-rack/50">
+                    <span class="text-text-dim block">PANORAMAS</span>
+                    <strong id="pwa-cache-daten" class="text-text-chalk">--</strong>
+                </div>
+                <div class="border border-border-hardware/70 px-2 py-1.5 bg-surface-rack/50">
+                    <span class="text-text-dim block">KARTEN-TILES</span>
+                    <strong id="pwa-cache-tiles" class="text-text-chalk">--</strong>
+                </div>
+            </div>
+            <p class="font-body-base text-[11px] text-text-dim leading-snug">Die Audio-Engine, UI und Chimera WASM-Stimme sind automatisch offline verfügbar. Für Bergtouren ohne Empfang kannst du hier alle geladenen Panorama-Bilder &amp; Horizont-Konturen vorab lokal sichern:</p>
+            <div id="pwa-prefetch-bar-wrap" class="hidden w-full h-2 bg-surface-rack border border-border-hardware overflow-hidden">
+                <div id="pwa-prefetch-bar" class="h-full bg-primary-container transition-all duration-150" style="width: 0%;"></div>
+            </div>
+            <span id="pwa-prefetch-status" class="text-[10px] text-text-dim"></span>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+                <button type="button" id="btn-prefetch-offline" onclick="window.prefetchAllOfflineData && prefetchAllOfflineData()" class="flex-1 py-2 px-3 bg-surface-rack border border-primary-container text-primary-container hover:bg-primary-container hover:text-cavity-black font-bold text-[10px] uppercase tracking-wider cursor-pointer">ALLE PANORAMAS OFFLINE SICHERN</button>
+                <button type="button" id="btn-clear-offline-cache" onclick="window.clearOfflineDataCache && clearOfflineDataCache()" class="py-2 px-2.5 bg-surface-rack border border-border-hardware text-text-dim hover:border-hazard-red hover:text-hazard-red text-[10px] uppercase cursor-pointer">CACHE LEEREN</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- =========================================================
      CORE SCRIPTS (Order preserved 1:1)
 ========================================================= -->
@@ -881,13 +985,14 @@
 
 <!-- Core App Modules -->
 <script src="config.js?v=7"></script>
-<script src="lang.js?v=11"></script>
+<script src="lang.js?v=12"></script>
 <script src="exporter.js?v=3"></script>
-<script src="api.js?v=13"></script>
+<script src="api.js?v=14"></script>
 <script src="audio.js?v=12"></script>
 <script src="relief.js"></script>
 <script src="midi.js"></script>
 <script src="ui.js?v=22"></script>
+<script src="pwa.js?v=1"></script>
 
 <!-- Non-conflicting Shell Fallbacks (overridden if Stage 2 JS defines them) -->
 <script>
