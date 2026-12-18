@@ -29,6 +29,7 @@
     const state = {
         voices: [[71, 67, 62, 59, 43], [71, 66, 63, 59, 47], [72, 67, 64, 60, 48], [72, 67, 63, 60, 48]],
         chords: ['G', 'B', 'C', 'Cm'],
+        weights: null,
         bpm: 90,
         beatsPerChord: 4,
         sound: 'orchestra',
@@ -140,11 +141,49 @@
     }
 
     function getSecondsPerChord() {
-        return (60 / Math.max(30, state.bpm)) * Math.max(1, state.beatsPerChord);
+        return (60 / Math.max(30, state.bpm)) * Math.max(0.1, state.beatsPerChord);
     }
 
     function getTotalDuration() {
         return getSecondsPerChord() * Math.max(1, state.voices.length);
+    }
+
+    function getTimeline() {
+        const count = Math.max(1, state.voices.length);
+        const totalDuration = getTotalDuration();
+        if (root.PrismChordEngine && typeof root.PrismChordEngine.computeTimeline === 'function') {
+            return root.PrismChordEngine.computeTimeline(count, totalDuration, state.weights);
+        }
+        let normWeights;
+        if (Array.isArray(state.weights) && state.weights.length === count) {
+            const clean = state.weights.map(w => (Number.isFinite(Number(w)) && Number(w) > 0) ? Number(w) : (1 / count));
+            const sum = clean.reduce((a, b) => a + b, 0) || 1;
+            normWeights = clean.map(w => w / sum);
+        } else {
+            normWeights = Array(count).fill(1 / count);
+        }
+        const chordDurations = normWeights.map(w => w * totalDuration);
+        const chordStarts = [];
+        let acc = 0;
+        for (let i = 0; i < count; i++) {
+            chordStarts.push(acc);
+            acc += chordDurations[i];
+        }
+        return { chordStarts, chordDurations, totalDuration };
+    }
+
+    function findChordIndexAt(timeSec, tl) {
+        const count = tl.chordStarts.length;
+        if (count <= 1) return 0;
+        const clamped = Math.max(0, Math.min(tl.totalDuration, timeSec));
+        let lo = 0;
+        let hi = count - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (tl.chordStarts[mid] <= clamped) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
     }
 
     function createVoiceNote(ctx, buses, midi, voiceIdx, startTime, durationSec, soundId) {
@@ -438,7 +477,7 @@
         if (!state.playing || !state.voices.length) return;
         const ctx = getAudioContext();
         const buses = ensureBuses(ctx);
-        const secPerChord = getSecondsPerChord();
+        const tl = getTimeline();
         const lookaheadSec = 0.18;
 
         while (state.nextStepCtxTime < ctx.currentTime + lookaheadSec) {
@@ -446,9 +485,10 @@
                 break;
             }
             const chordIdx = state.nextStepIndex % state.voices.length;
-            scheduleChordAt(ctx, buses, chordIdx, state.nextStepCtxTime, secPerChord);
+            const durSec = Math.max(0.05, tl.chordDurations[chordIdx] || getSecondsPerChord());
+            scheduleChordAt(ctx, buses, chordIdx, state.nextStepCtxTime, durSec);
             state.nextStepIndex += 1;
-            state.nextStepCtxTime += secPerChord;
+            state.nextStepCtxTime += durSec;
         }
 
         const pos = getPosition();
@@ -482,8 +522,8 @@
         stopScheduler();
         fadeOutActiveNotes(ctx);
 
-        const totalDur = getTotalDuration();
-        const secPerChord = getSecondsPerChord();
+        const tl = getTimeline();
+        const totalDur = tl.totalDuration;
         const rawOffset = Number.isFinite(fromSec) ? fromSec : state.pausedPosition;
         const offset = state.loop
             ? ((rawOffset % totalDur) + totalDur) % totalDur
@@ -494,12 +534,11 @@
         state.startCtxTime = now - offset;
         state.lastReportedChordIdx = -1;
 
-        const currentChordIdx = Math.min(
-            state.voices.length - 1,
-            Math.max(0, Math.floor(offset / secPerChord))
-        );
-        const elapsedInChord = offset % secPerChord;
-        const remainingInChord = Math.max(0.08, secPerChord - elapsedInChord);
+        const currentChordIdx = findChordIndexAt(offset, tl);
+        const chordStart = tl.chordStarts[currentChordIdx] || 0;
+        const chordDur = Math.max(0.08, tl.chordDurations[currentChordIdx] || getSecondsPerChord());
+        const elapsedInChord = Math.max(0, offset - chordStart);
+        const remainingInChord = Math.max(0.08, chordDur - elapsedInChord);
 
         // Sofort aktuellen Akkord (ab Offset-Restdauer) anspielen
         scheduleChordAt(ctx, buses, currentChordIdx, now, remainingInChord);
@@ -540,10 +579,11 @@
         return clamped;
     }
 
-    function setProgression(chords, voices) {
+    function setProgression(chords, voices, weights) {
         if (Array.isArray(voices) && voices.length > 0) {
             state.chords = Array.isArray(chords) ? chords.slice() : voices.map((_, i) => `Seg ${i + 1}`);
             state.voices = voices.map(v => v.slice());
+            state.weights = (Array.isArray(weights) && weights.length === voices.length) ? weights.slice() : null;
             state.lastReportedChordIdx = -1;
             if (state.playing) {
                 void play(0);
@@ -559,10 +599,10 @@
         const ratio = totalBefore > 0 ? posBefore / totalBefore : 0;
 
         if (Number.isFinite(bpm)) state.bpm = Math.max(30, Math.min(220, bpm));
-        if (Number.isFinite(beatsPerChord)) state.beatsPerChord = Math.max(1, Math.min(16, beatsPerChord));
+        if (Number.isFinite(beatsPerChord)) state.beatsPerChord = Math.max(0.1, Math.min(32, beatsPerChord));
 
-        const newSecPerChord = getSecondsPerChord();
-        const newTotal = getTotalDuration();
+        const tl = getTimeline();
+        const newTotal = tl.totalDuration;
         const newTime = ratio * newTotal;
 
         if (!state.playing) {
@@ -579,12 +619,11 @@
         const now = ctx.currentTime;
         cancelFutureScheduledNotes(ctx);
         state.startCtxTime = now - newTime;
-        const currentChordIdx = Math.min(
-            Math.max(0, state.voices.length - 1),
-            Math.floor(newTime / newSecPerChord)
-        );
-        const elapsedInChord = newTime % newSecPerChord;
-        const remainingInChord = Math.max(0.05, newSecPerChord - elapsedInChord);
+        const currentChordIdx = findChordIndexAt(newTime, tl);
+        const chordStart = tl.chordStarts[currentChordIdx] || 0;
+        const chordDur = Math.max(0.05, tl.chordDurations[currentChordIdx] || getSecondsPerChord());
+        const elapsedInChord = Math.max(0, newTime - chordStart);
+        const remainingInChord = Math.max(0.05, chordDur - elapsedInChord);
         state.nextStepIndex = currentChordIdx + 1;
         state.nextStepCtxTime = now + remainingInChord;
         state.pausedPosition = newTime;
@@ -636,7 +675,8 @@
     }
 
     function getPosition() {
-        const totalDuration = getTotalDuration();
+        const tl = getTimeline();
+        const totalDuration = tl.totalDuration;
         const secPerChord = getSecondsPerChord();
         let currentTime = state.pausedPosition;
 
@@ -652,9 +692,7 @@
             }
         }
 
-        const chordIndex = secPerChord > 0
-            ? Math.min(Math.max(0, state.voices.length - 1), Math.floor(currentTime / secPerChord))
-            : 0;
+        const chordIndex = findChordIndexAt(currentTime, tl);
 
         return {
             currentTime,
@@ -665,7 +703,8 @@
             bpm: state.bpm,
             beatsPerChord: state.beatsPerChord,
             sound: state.sound,
-            loop: state.loop
+            loop: state.loop,
+            timeline: tl
         };
     }
 
@@ -708,14 +747,17 @@
             microPerQuarter & 0xFF
         );
 
-        state.voices.forEach(chordVoices => {
+        const tl = getTimeline();
+        state.voices.forEach((chordVoices, chordIdx) => {
+            const durSec = tl.chordDurations[chordIdx] || getSecondsPerChord();
+            const chordTicks = Math.max(1, Math.round(durSec * (Math.max(30, state.bpm) / 60) * ppq));
             chordVoices.forEach((midi, idx) => {
                 const note = Math.max(0, Math.min(127, Math.round(midi)));
                 track.push(0x00, 0x90, note, idx === 4 ? 90 : 76);
             });
             chordVoices.forEach((midi, idx) => {
                 const note = Math.max(0, Math.min(127, Math.round(midi)));
-                const delta = idx === 0 ? writeVarLen(ticksPerChord) : [0x00];
+                const delta = idx === 0 ? writeVarLen(chordTicks) : [0x00];
                 track.push(...delta, 0x80, note, 0x00);
             });
         });

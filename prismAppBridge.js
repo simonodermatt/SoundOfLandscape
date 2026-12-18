@@ -138,17 +138,21 @@
         return result;
     }
 
-    function computeVinylTempo(rpm, chordCount) {
+    function computeVinylTempo(rpm, chordCount, arrLen) {
         const safeRpm = Math.max(1, parseFloat(rpm) || 33);
-        const totalRotations = (typeof root.vinylTotalRotations === 'number' && root.vinylTotalRotations > 0)
-            ? root.vinylTotalRotations
-            : 20;
-        const vinylDurationSec = (totalRotations / safeRpm) * 60;
-        const bpm = clamp(90 * (safeRpm / 33), 30, 220);
+        const len = Number.isFinite(arrLen) ? arrLen : ((root.vinylArray && root.vinylArray.length) || 0);
+        const rotations = (typeof root.getVinylTotalRotations === 'function')
+            ? root.getVinylTotalRotations(len)
+            : ((typeof root.vinylTotalRotations === 'number' && root.vinylTotalRotations > 0) ? root.vinylTotalRotations : 20);
+        const vinylDurationSec = (rotations / safeRpm) * 60;
+        let bpm = clamp(90 * (safeRpm / 33), 30, 220);
         const count = Math.max(1, chordCount || 4);
         const idealBeats = (vinylDurationSec * bpm) / (60 * count);
-        const beatsPerChord = clamp(idealBeats, 1, 16);
-        return { bpm, beatsPerChord, vinylDurationSec };
+        const beatsPerChord = clamp(idealBeats, 0.25, 32);
+        if (Math.abs(beatsPerChord - idealBeats) > 1e-4 && vinylDurationSec > 0) {
+            bpm = clamp((60 * beatsPerChord * count) / vinylDurationSec, 30, 220);
+        }
+        return { bpm, beatsPerChord, vinylDurationSec, rotations };
     }
 
     function stopAudioSafelyForPrism() {
@@ -1113,14 +1117,19 @@
                     const res = bridgeState.vinylResult;
                     const count = (res && res.voices && res.voices.length) || 4;
                     const rpm = parseFloat((document.getElementById('range_vinyl_speed') || {}).value || 33);
-                    const tempo = computeVinylTempo(rpm, count);
+                    const arrLen = (res && res.kurve && res.kurve.length) || (root.vinylArray && root.vinylArray.length) || 0;
+                    const tempo = computeVinylTempo(rpm, count, arrLen);
                     const secPerChord = (60 / tempo.bpm) * tempo.beatsPerChord;
+                    const timeline = (root.PrismChordEngine && typeof root.PrismChordEngine.computeTimeline === 'function')
+                        ? root.PrismChordEngine.computeTimeline(count, secPerChord * count, res && res.weights)
+                        : null;
                     return {
                         currentTime: 0,
                         totalDuration: secPerChord * count,
                         secondsPerChord: secPerChord,
                         chordIndex: 0,
-                        playing: false
+                        playing: false,
+                        timeline
                     };
                 },
                 onSeek: targetSec => {
@@ -1249,8 +1258,9 @@
                         else root.PrismSynthEngine.stop();
                     }
                     const rpm = parseFloat((document.getElementById('range_vinyl_speed') || {}).value || 33);
-                    const tempo = computeVinylTempo(rpm, bridgeState.vinylResult.chords.length);
-                    root.PrismSynthEngine.setProgression(bridgeState.vinylResult.chords, bridgeState.vinylResult.voices);
+                    const arrLen = (bridgeState.vinylResult.kurve && bridgeState.vinylResult.kurve.length) || (root.vinylArray && root.vinylArray.length) || 0;
+                    const tempo = computeVinylTempo(rpm, bridgeState.vinylResult.chords.length, arrLen);
+                    root.PrismSynthEngine.setProgression(bridgeState.vinylResult.chords, bridgeState.vinylResult.voices, bridgeState.vinylResult.weights);
                     root.PrismSynthEngine.setTempo(tempo.bpm, tempo.beatsPerChord);
                 }
                 downloadPrismMidi('prism-vinyl.mid', null);
@@ -1269,18 +1279,18 @@
         if (!result) return;
 
         const hudEl = document.getElementById('prism-vinyl-hud');
+        const rpm = parseFloat((document.getElementById('range_vinyl_speed') || {}).value || 33);
+        const tempo = computeVinylTempo(rpm, result.chords.length, result.kurve ? result.kurve.length : 0);
         if (hudEl && bridgeState.activeMode !== 'vinyl') {
-            hudEl.textContent = `${result.chords.length} AKKORDE · ${result.chords.slice(0, 5).join(' – ')}${result.chords.length > 5 ? ' …' : ''}`;
+            hudEl.textContent = `${result.chords.length} BILDER · ${Math.round(tempo.vinylDurationSec)}s`;
         }
         if (bridgeState.vinylVisualiser) {
             bridgeState.vinylVisualiser.setData(result.chords, result.voices, result.kurve, result.anchors);
         }
 
         if (bridgeState.activeMode === 'vinyl' && root.PrismSynthEngine && root.PrismSynthEngine.getPosition().playing) {
-            const rpm = parseFloat((document.getElementById('range_vinyl_speed') || {}).value || 33);
-            const tempo = computeVinylTempo(rpm, result.chords.length);
             root.PrismSynthEngine.setTempo(tempo.bpm, tempo.beatsPerChord);
-            root.PrismSynthEngine.setProgression(result.chords, result.voices);
+            root.PrismSynthEngine.setProgression(result.chords, result.voices, result.weights);
             syncMapMarkers(result, 'vinyl', null);
         }
     }
@@ -1354,7 +1364,7 @@
             if (!result || !result.voices || !result.voices.length) return;
 
             const rpm = parseFloat((document.getElementById('range_vinyl_speed') || {}).value || 33);
-            const tempo = computeVinylTempo(rpm, result.chords.length);
+            const tempo = computeVinylTempo(rpm, result.chords.length, arr.length);
 
             bridgeState.activeMode = 'vinyl';
             bridgeState.activePanoId = null;
@@ -1382,7 +1392,7 @@
             root.PrismSynthEngine.setLoop(bridgeState.vinylConfig.loop);
             root.PrismSynthEngine.setSound(bridgeState.vinylConfig.sound);
             root.PrismSynthEngine.setTempo(tempo.bpm, tempo.beatsPerChord);
-            root.PrismSynthEngine.setProgression(result.chords, result.voices);
+            root.PrismSynthEngine.setProgression(result.chords, result.voices, result.weights);
             root.PrismSynthEngine.setCallbacks({
                 onChordChange: chordIdx => {
                     const anchor = result.anchors && result.anchors[chordIdx];
@@ -1432,7 +1442,10 @@
         if (bridgeState.activeMode !== 'vinyl' || !root.PrismSynthEngine) return;
         const rpm = Math.max(1, parseFloat(newRPM) || 33);
         const count = (bridgeState.vinylResult && bridgeState.vinylResult.chords.length) || 4;
-        const tempo = computeVinylTempo(rpm, count);
+        const arrLen = (bridgeState.vinylResult && bridgeState.vinylResult.kurve && bridgeState.vinylResult.kurve.length)
+            || (root.vinylArray && root.vinylArray.length)
+            || 0;
+        const tempo = computeVinylTempo(rpm, count, arrLen);
         root.PrismSynthEngine.setTempo(tempo.bpm, tempo.beatsPerChord);
         if (root.vinylAudioState) {
             root.vinylAudioState.rpm = rpm;

@@ -200,6 +200,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 }
 
 window.stopAllAudio = function() {
+    window._audioPlaybackToken = (window._audioPlaybackToken || 0) + 1;
     if (window.activeOscillators) {
         window.activeOscillators.forEach(osc => {
             try {
@@ -570,12 +571,47 @@ window.playJodelPanoAudio = async function(panoId) {
         }
     }
 
+    const activeVoice = (window.activeSynth && window.activeSynth[panoId] && window.activeSynth[panoId].voiceCharacter !== undefined)
+        ? window.activeSynth[panoId].voiceCharacter
+        : (sequence.body ? sequence.body.female : 0.25);
+
+    const btnPlay = document.getElementById(`btn-jodel-play-${panoId}`);
+    if (btnPlay && btnPlay.dataset.waitingHq === '1') return;
+    const myWaitToken = window._audioPlaybackToken || 0;
+    if (
+        typeof window.ChimeraJodelBridge.hasCachedHq === 'function' &&
+        !window.ChimeraJodelBridge.hasCachedHq(sequence, { body: { female: activeVoice, child: 0 } }) &&
+        window._panoHqRenderPromises &&
+        window._panoHqRenderPromises[panoId]
+    ) {
+        const prevPlayHtml = btnPlay ? btnPlay.innerHTML : null;
+        if (btnPlay) {
+            btnPlay.dataset.waitingHq = '1';
+            btnPlay.innerHTML = '⏳';
+            btnPlay.disabled = true;
+        }
+        try {
+            await Promise.race([
+                window._panoHqRenderPromises[panoId].catch(() => {}),
+                new Promise(resolve => setTimeout(resolve, 2000))
+            ]);
+        } finally {
+            if (btnPlay) {
+                btnPlay.dataset.waitingHq = '0';
+                if (prevPlayHtml !== null) btnPlay.innerHTML = prevPlayHtml;
+                btnPlay.disabled = false;
+            }
+        }
+        if ((window._audioPlaybackToken || 0) !== myWaitToken) return;
+        if (btnPlay && !btnPlay.isConnected) return;
+        if (window.currentOpenPano && String(window.currentOpenPano.id) !== String(panoId)) return;
+    }
+
     window.stopAllAudio();
     if (window.ChimeraJodelBridge && typeof window.ChimeraJodelBridge.unlockAudio === 'function') {
         window.ChimeraJodelBridge.unlockAudio();
     }
 
-    const btnPlay = document.getElementById(`btn-jodel-play-${panoId}`);
     if (btnPlay) {
         btnPlay.style.background = '#FF6600';
         btnPlay.style.color = '#1a1a1a';
@@ -587,10 +623,6 @@ window.playJodelPanoAudio = async function(panoId) {
     if (typeof window.startPanoAnatomyView === 'function') {
         void window.startPanoAnatomyView(panoId);
     }
-
-    const activeVoice = (window.activeSynth && window.activeSynth[panoId] && window.activeSynth[panoId].voiceCharacter !== undefined)
-        ? window.activeSynth[panoId].voiceCharacter
-        : (sequence.body ? sequence.body.female : 0.25);
 
     try {
         await window.ChimeraJodelBridge.playPlan(sequence, {
@@ -641,10 +673,12 @@ window.playVinylAudio = async function(vinylArray) {
 
     if(actx.state === 'suspended') await actx.resume();
 
-    let rpm = parseFloat(document.getElementById('range_vinyl_speed')?.value || 33);
+    let rpm = Math.max(1, parseFloat(document.getElementById('range_vinyl_speed')?.value || 33));
     let getVinylDuration = (currentRpm) => {
-        let totalRotations = (typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20;
-        return (totalRotations / currentRpm) * 60;
+        let totalRotations = (typeof window.getVinylTotalRotations === 'function')
+            ? window.getVinylTotalRotations()
+            : ((typeof window.vinylTotalRotations !== 'undefined') ? window.vinylTotalRotations : 20);
+        return (totalRotations / Math.max(1, currentRpm)) * 60;
     };
 
     const prismActive = (synthSettings.wave && synthSettings.wave.startsWith('prism_')) ||
@@ -690,8 +724,12 @@ window.playVinylAudio = async function(vinylArray) {
 
     if (smoothArray.length === 0) return;
 
-    let maxY = Math.max(...smoothArray);
-    let minY = Math.min(...smoothArray);
+    let maxY = -Infinity;
+    let minY = Infinity;
+    for (let i = 0; i < smoothArray.length; i++) {
+        if (smoothArray[i] > maxY) maxY = smoothArray[i];
+        if (smoothArray[i] < minY) minY = smoothArray[i];
+    }
     let span = maxY - minY || 1;
 
     let points = smoothArray.map((y, idx) => {

@@ -525,8 +525,12 @@
         }
         if (smoothArray.length === 0) return;
 
-        const maxY = Math.max(...smoothArray);
-        const minY = Math.min(...smoothArray);
+        let maxY = -Infinity;
+        let minY = Infinity;
+        for (let i = 0; i < smoothArray.length; i++) {
+            if (smoothArray[i] > maxY) maxY = smoothArray[i];
+            if (smoothArray[i] < minY) minY = smoothArray[i];
+        }
         const span = (maxY - minY) || 1;
         const points = smoothArray.map((y, idx) => ({
             relativeHoehe: 1.0 - ((y - minY) / span),
@@ -541,7 +545,7 @@
         const rpm = parseFloat(options.rpm) || 33;
         const getVinylDuration = typeof options.getVinylDuration === 'function'
             ? options.getVinylDuration
-            : (r) => (20 / r) * 60;
+            : (r) => ((typeof root.getVinylTotalRotations === 'function' ? root.getVinylTotalRotations() : (root.vinylTotalRotations || 20)) / Math.max(1, r)) * 60;
 
         const progress = Math.max(0, Math.min(0.99, Number(root.vinylProgress) || 0));
         const startIdx = Math.floor(progress * points.length);

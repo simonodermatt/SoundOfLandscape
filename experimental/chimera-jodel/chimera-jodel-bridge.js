@@ -72,6 +72,12 @@
 
     const hqAudioCache = new Map();
     let activeHqJob = null;
+    const vinylHqCache = new Map();
+    const vinylHqInFlight = new Map();
+    const vinylHqJobs = new Set();
+    let vinylSeqCounter = 0;
+    let cachedJodelReverb = null;
+    let isPlayingVinylChords = false;
 
     let currentStepMeta = { vowel: 'o', kind: 'valley', f0Hz: 0, playing: false };
 
@@ -91,6 +97,7 @@
     let isPlayingState = false;
     let speakIdCounter = 0;
     let activeUiTimers = [];
+    let vinylChoirTimer = null;
     let telemetryListeners = new Set();
     let lastTelemetry = null;
     let lastRawTelemetry = null;
@@ -485,7 +492,15 @@
         activeHqJob = null;
     }
 
-    function runWorkerRenderPass(sampleRate, totalSec, gestures, cues, onProgress) {
+    function cancelVinylHqPrefetch() {
+        Array.from(vinylHqJobs).forEach(job => {
+            try { if (job && typeof job.cancel === 'function') job.cancel(); } catch (_) {}
+        });
+        vinylHqJobs.clear();
+        vinylHqInFlight.clear();
+    }
+
+    function createWorkerRenderPromise(sampleRate, totalSec, gestures, cues, bodyOverride, onProgress, onRegisterJob) {
         return new Promise((resolve, reject) => {
             if (typeof Worker !== 'function' || typeof Blob !== 'function' || !wasmModule) {
                 reject(new Error('Web Worker oder WASM nicht verfügbar.'));
@@ -535,7 +550,7 @@
                 '    var x = new WebAssembly.Instance(d.module, {}).exports;',
                 '    var sr = d.sampleRate || 32000;',
                 '    var h = x.engine_new(sr);',
-                '    if (d.body) x.engine_set_body(h, d.body.female || 0.25, d.body.child || 0);',
+                '    if (d.body) x.engine_set_body(h, typeof d.body.female === "number" ? d.body.female : 0.25, d.body.child || 0);',
                 '    var gn = writeGestures(x.memory.buffer, x.engine_records(h), d.gestures || []);',
                 '    x.engine_schedule(h, gn, 0.03, 1);',
                 '    var total = Math.max(1024, Math.ceil((d.seconds || 2.0) * sr));',
@@ -571,7 +586,7 @@
                 try { worker.terminate(); } catch (_) {}
                 try { URL.revokeObjectURL(blobUrl); } catch (_) {}
             };
-            activeHqJob = {
+            const job = {
                 cancel() {
                     if (done) return;
                     done = true;
@@ -580,6 +595,8 @@
                     reject(new Error('HQ-Render abgebrochen.'));
                 }
             };
+            if (typeof onRegisterJob === 'function') onRegisterJob(job);
+
             worker.onmessage = (ev) => {
                 const m = ev.data;
                 if (!m || done) return;
@@ -587,17 +604,20 @@
                     if (typeof onProgress === 'function') onProgress(m.progress);
                 } else if (m.type === 'done') {
                     done = true;
-                    activeHqJob = null;
+                    if (activeHqJob === job) activeHqJob = null;
+                    vinylHqJobs.delete(job);
                     cleanup();
                     resolve({ pcm: m.pcm, sampleRate: m.sampleRate });
                 } else if (m.type === 'error') {
                     done = true;
-                    activeHqJob = null;
+                    if (activeHqJob === job) activeHqJob = null;
+                    vinylHqJobs.delete(job);
                     cleanup();
                     reject(new Error(m.message || 'Worker HQ Fehler'));
                 } else if (m.type === 'cancelled') {
                     done = true;
-                    activeHqJob = null;
+                    if (activeHqJob === job) activeHqJob = null;
+                    vinylHqJobs.delete(job);
                     cleanup();
                     reject(new Error('HQ-Render abgebrochen.'));
                 }
@@ -605,7 +625,8 @@
             worker.onerror = (err) => {
                 if (done) return;
                 done = true;
-                activeHqJob = null;
+                if (activeHqJob === job) activeHqJob = null;
+                vinylHqJobs.delete(job);
                 cleanup();
                 reject(new Error(err && err.message ? err.message : 'Worker Fehler'));
             };
@@ -615,9 +636,131 @@
                 seconds: totalSec,
                 gestures,
                 cues,
-                body: null
+                body: bodyOverride || null
             });
         });
+    }
+
+    function runWorkerRenderPass(sampleRate, totalSec, gestures, cues, onProgress, bodyOverride) {
+        return createWorkerRenderPromise(sampleRate, totalSec, gestures, cues, bodyOverride, onProgress, job => {
+            activeHqJob = job;
+        });
+    }
+
+    function mixStereoVoicesToBuffer(ctx, voiceTracks, maxSamples, sampleRate) {
+        const audioBuf = ctx.createBuffer(2, Math.max(1, maxSamples), sampleRate);
+        const chL = audioBuf.getChannelData(0);
+        const chR = audioBuf.getChannelData(1);
+        const voiceScale = Math.min(0.65, 1.1 / Math.sqrt(Math.max(1, voiceTracks.length)));
+        for (const vt of voiceTracks) {
+            const angle = ((Math.max(-1, Math.min(1, vt.pan || 0)) + 1) * 0.25) * Math.PI;
+            const lGain = Math.cos(angle) * voiceScale;
+            const rGain = Math.sin(angle) * voiceScale;
+            for (let i = 0; i < vt.pcm.length; i++) {
+                chL[i] += vt.pcm[i] * lGain;
+                chR[i] += vt.pcm[i] * rGain;
+            }
+        }
+        return audioBuf;
+    }
+
+    function getVinylSegCacheKey(seg, femaleVal, jumpInt) {
+        if (!seg) return '';
+        const sid = seg.seqId !== undefined ? seg.seqId : 0;
+        const pid = seg.panoId || '';
+        const root = seg.rootMidi || 0;
+        const durCs = Math.round((seg.durationSec || 0) * 100);
+        return `${sid}|${seg.index}|${pid}|${root}|${durCs}|${Math.round((femaleVal ?? 0.25) * 100)}|${Math.round((jumpInt ?? 0.7) * 100)}`;
+    }
+
+    function evictVinylHqCache(centerIdx) {
+        for (const [k, entry] of vinylHqCache.entries()) {
+            if (entry && (entry.segIndex < centerIdx - 1 || entry.segIndex > centerIdx + 3)) {
+                vinylHqCache.delete(k);
+            }
+        }
+    }
+
+    function renderVinylSegmentToBuffer(seg, bodyFemale, jumpInt, chimeraSeq) {
+        if (!seg) return Promise.resolve(null);
+        const key = getVinylSegCacheKey(seg, bodyFemale, jumpInt);
+        if (vinylHqCache.has(key)) return Promise.resolve(vinylHqCache.get(key));
+        if (vinylHqInFlight.has(key)) return vinylHqInFlight.get(key);
+
+        const task = (async () => {
+            const ok = await ensureWasmCompiled();
+            if (!ok || !wasmModule || !mainExports) return null;
+            const voices = seg.chordVoices || [];
+            if (!voices.length) return null;
+
+            const baseBpm = (chimeraSeq && chimeraSeq.bpm) || 120;
+            const seqFemale = (chimeraSeq && chimeraSeq.body && Number.isFinite(chimeraSeq.body.female))
+                ? chimeraSeq.body.female
+                : currentVoiceMorph;
+            const femaleDelta = (Number.isFinite(bodyFemale) ? bodyFemale : seqFemale) - seqFemale;
+            const renderSr = LIGHT_RATE;
+            const ctx = getOrCreateAudioContext(null);
+
+            let maxSamples = 0;
+            const voiceTracks = [];
+            for (let vi = 0; vi < voices.length; vi++) {
+                const v = voices[vi];
+                const vBody = {
+                    female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) ?? seqFemale) + femaleDelta)),
+                    child: 0
+                };
+                const vPlan = callWasm('planSong', {
+                    notes: (v.notes || []).map(n => ({ midi: n.midi, beats: n.beats, syl: n.syl })),
+                    options: { body: vBody, bpm: baseBpm, t0: 0, vibrato: 36 }
+                });
+                const cues = computeVibratoCues(v.notes || [], baseBpm, jumpInt);
+                const pass = await createWorkerRenderPromise(
+                    renderSr,
+                    (vPlan.end || seg.durationSec || 2.0) + 0.25,
+                    vPlan.gestures || [],
+                    cues,
+                    vBody,
+                    null,
+                    job => { vinylHqJobs.add(job); }
+                );
+                maxSamples = Math.max(maxSamples, pass.pcm.length);
+                voiceTracks.push({ pcm: pass.pcm, pan: v.pan || 0 });
+            }
+
+            const audioBuf = mixStereoVoicesToBuffer(ctx, voiceTracks, maxSamples, renderSr);
+            const entry = {
+                audioBuffer: audioBuf,
+                sampleRate: renderSr,
+                durationSec: audioBuf.duration,
+                segIndex: seg.index
+            };
+            vinylHqCache.set(key, entry);
+            evictVinylHqCache(seg.index);
+            return entry;
+        })().finally(() => {
+            vinylHqInFlight.delete(key);
+        });
+
+        vinylHqInFlight.set(key, task);
+        return task;
+    }
+
+    async function prefetchVinylHq(chimeraSeq, startIdx = 0, count = 2, bodyFemaleOverride) {
+        if (!chimeraSeq || !Array.isArray(chimeraSeq.chordSegments) || chimeraSeq.chordSegments.length === 0) return;
+        if (typeof Worker !== 'function' || typeof Blob !== 'function') return;
+        const bodyFemale = Number.isFinite(bodyFemaleOverride)
+            ? bodyFemaleOverride
+            : ((chimeraSeq.body && Number.isFinite(chimeraSeq.body.female)) ? chimeraSeq.body.female : currentVoiceMorph);
+        const jumpInt = chimeraSeq.jumpIntensity !== undefined ? chimeraSeq.jumpIntensity : 0.7;
+        const begin = Math.max(0, startIdx);
+        const end = Math.min(chimeraSeq.chordSegments.length, begin + Math.max(1, count));
+        for (let i = begin; i < end; i++) {
+            try {
+                await renderVinylSegmentToBuffer(chimeraSeq.chordSegments[i], bodyFemale, jumpInt, chimeraSeq);
+            } catch (_) {
+                break;
+            }
+        }
     }
 
     function hasCachedHq(chimeraSeq, options = {}) {
@@ -666,24 +809,13 @@
                     (vPlan.end || 2.5) + 0.3,
                     vPlan.gestures || [],
                     cues,
-                    (p) => { if (typeof onProgress === 'function') onProgress((vi + p) / voices.length); }
+                    (p) => { if (typeof onProgress === 'function') onProgress((vi + p) / voices.length); },
+                    vBody
                 );
                 maxSamples = Math.max(maxSamples, pass.pcm.length);
                 voiceTracks.push({ pcm: pass.pcm, pan: v.pan || 0 });
             }
-            const audioBuf = ctx.createBuffer(2, maxSamples, renderSr);
-            const chL = audioBuf.getChannelData(0);
-            const chR = audioBuf.getChannelData(1);
-            const voiceScale = Math.min(0.65, 1.1 / Math.sqrt(voices.length));
-            for (const vt of voiceTracks) {
-                const angle = ((Math.max(-1, Math.min(1, vt.pan)) + 1) * 0.25) * Math.PI;
-                const lGain = Math.cos(angle) * voiceScale;
-                const rGain = Math.sin(angle) * voiceScale;
-                for (let i = 0; i < vt.pcm.length; i++) {
-                    chL[i] += vt.pcm[i] * lGain;
-                    chR[i] += vt.pcm[i] * rGain;
-                }
-            }
+            const audioBuf = mixStereoVoicesToBuffer(ctx, voiceTracks, maxSamples, renderSr);
             const durSec = audioBuf.duration;
             hqAudioCache.set(key, { audioBuffer: audioBuf, sampleRate: renderSr, durationSec: durSec });
             if (typeof onProgress === 'function') onProgress(1.0);
@@ -697,7 +829,7 @@
         applyPortamentoAndYodelDynamics(plan, (chimeraSeq.notes || []).map(n => n.rampIn ?? 0.04));
         const cues = computeVibratoCues(chimeraSeq.notes || [], baseBpm, jumpInt);
         const totalSec = (plan.end || chimeraSeq.totalTime || 2.5) + 0.3;
-        const pass = await runWorkerRenderPass(renderSr, totalSec, plan.gestures || [], cues, onProgress);
+        const pass = await runWorkerRenderPass(renderSr, totalSec, plan.gestures || [], cues, onProgress, body);
 
         const audioBuf = ctx.createBuffer(1, pass.pcm.length, renderSr);
         if (typeof audioBuf.copyToChannel === 'function') audioBuf.copyToChannel(pass.pcm, 0);
@@ -1022,6 +1154,14 @@
      */
     function stop() {
         clearUiTimers();
+        if (vinylChoirTimer) {
+            clearInterval(vinylChoirTimer);
+            vinylChoirTimer = null;
+        }
+        if (isPlayingVinylChords) {
+            isPlayingVinylChords = false;
+            cancelVinylHqPrefetch();
+        }
         isPlayingState = false;
         usingCachedHqEngine = false;
         currentSyllableLabel = '';
@@ -1047,6 +1187,14 @@
     async function dispose() {
         stop();
         cancelHqRender();
+        cancelVinylHqPrefetch();
+        vinylHqCache.clear();
+        if (cachedJodelReverb) {
+            try { cachedJodelReverb.chordSend.disconnect(); } catch (_) {}
+            try { cachedJodelReverb.soloSend.disconnect(); } catch (_) {}
+            try { cachedJodelReverb.convolver.disconnect(); } catch (_) {}
+            cachedJodelReverb = null;
+        }
         if (workletNode) {
             if (workletNode.port) workletNode.port.onmessage = null;
             workletNode.onprocessorerror = null;
@@ -1108,6 +1256,41 @@
         });
     }
 
+    function getJodelReverbNode(ctx, dest) {
+        if (!ctx || !dest) return null;
+        if (cachedJodelReverb && cachedJodelReverb.ctx === ctx && cachedJodelReverb.dest === dest) {
+            return cachedJodelReverb;
+        }
+        try {
+            const rate = ctx.sampleRate;
+            const length = Math.floor(rate * 1.8);
+            const impulse = ctx.createBuffer(2, length, rate);
+            for (let ch = 0; ch < 2; ch++) {
+                const data = impulse.getChannelData(ch);
+                let lp = 0;
+                for (let i = 0; i < length; i++) {
+                    const env = Math.pow(1 - i / length, 2.6);
+                    const white = (Math.random() * 2 - 1) * env;
+                    lp = lp * 0.72 + white * 0.28;
+                    data[i] = lp;
+                }
+            }
+            const convolver = ctx.createConvolver();
+            convolver.buffer = impulse;
+            const chordSend = ctx.createGain();
+            chordSend.gain.value = 0.18;
+            const soloSend = ctx.createGain();
+            soloSend.gain.value = 0.14;
+            chordSend.connect(convolver);
+            soloSend.connect(convolver);
+            convolver.connect(dest);
+            cachedJodelReverb = { ctx, dest, convolver, chordSend, soloSend };
+            return cachedJodelReverb;
+        } catch (_) {
+            return null;
+        }
+    }
+
     /**
      * Echte Chimera-Vokal-Sample-Engine: spielt vorgerenderte Chimera-WASM-Stimmzonen
      * mit nahtlosen Loop-Punkten, Registerbruch-Portamento, Hauch-Akzenten & Vibrato ab (0 ms Startzeit).
@@ -1155,6 +1338,10 @@
             activeFallbackNodes.push(panner);
         } else {
             eqTilt.connect(dest);
+        }
+        const reverb = getJodelReverbNode(ctx, dest);
+        if (reverb) {
+            eqTilt.connect(isChordVoice ? reverb.chordSend : reverb.soloSend);
         }
         activeFallbackNodes.push(busGain, warmthLp, eqTilt);
         activeSampleTiltFilters.push({ eqTilt, warmthLp, isChord: isChordVoice });
@@ -1406,23 +1593,25 @@
             const lpCutoff = Math.max(1500, Math.min(3800, freq * (step.isFalsetto ? 4.2 : 3.4)));
             const targetAmp = basePeakAmp * (step.isFalsetto ? 1.05 : 0.92);
 
+            const adjDur = Math.max(0.02, adjEnd - adjStart);
             if (!firstSet) {
                 triOsc.frequency.setValueAtTime(freq, adjStart);
                 sawOsc.frequency.setValueAtTime(freq, adjStart);
                 warmthLp.frequency.setValueAtTime(lpCutoff, adjStart);
                 vowelEq.frequency.setValueAtTime(eqFreq, adjStart);
-                env.gain.linearRampToValueAtTime(targetAmp, adjStart + (isChordVoice ? 0.055 : 0.025));
+                const attackEnd = adjStart + Math.min(adjDur * 0.45, isChordVoice ? 0.055 : 0.025);
+                env.gain.linearRampToValueAtTime(targetAmp, attackEnd);
                 firstSet = true;
             } else {
-                triOsc.frequency.linearRampToValueAtTime(freq, adjStart + glide);
-                sawOsc.frequency.linearRampToValueAtTime(freq, adjStart + glide);
-                warmthLp.frequency.linearRampToValueAtTime(lpCutoff, adjStart + glide);
-                vowelEq.frequency.linearRampToValueAtTime(eqFreq, adjStart + glide);
-                env.gain.linearRampToValueAtTime(targetAmp, adjStart + 0.035);
+                const safeGlide = Math.min(adjDur * 0.5, glide);
+                triOsc.frequency.linearRampToValueAtTime(freq, adjStart + safeGlide);
+                sawOsc.frequency.linearRampToValueAtTime(freq, adjStart + safeGlide);
+                warmthLp.frequency.linearRampToValueAtTime(lpCutoff, adjStart + safeGlide);
+                vowelEq.frequency.linearRampToValueAtTime(eqFreq, adjStart + safeGlide);
+                env.gain.linearRampToValueAtTime(targetAmp, adjStart + Math.min(adjDur * 0.45, 0.035));
             }
 
             // Sanftes Chor-Vibrato (±12..16¢) vs Solo-Jodel-Vibrato (±30..42¢) auf längeren Tönen
-            const adjDur = adjEnd - adjStart;
             if (adjDur >= 0.45) {
                 const vibPeak = isChordVoice
                     ? Math.round(12 + jumpInt * 5)
@@ -1626,8 +1815,7 @@
         }
         if (!kurve || kurve.length === 0 || maxCount <= 0) return [];
         const win = Math.max(1, (sensibility || 0) + 2);
-        const maxY = Math.max(...kurve);
-        const minY = Math.min(...kurve);
+        const { min: minY, max: maxY } = getArrayMinMax(kurve);
         const span = (maxY - minY) || 1;
         const candidates = [];
 
@@ -1684,8 +1872,7 @@
         const voiceChar = options.voiceCharacter !== undefined ? options.voiceCharacter : currentVoiceMorph;
         const jumpIntensity = options.jumpIntensity !== undefined ? options.jumpIntensity : 0.7;
 
-        const maxY = Math.max(...kurve);
-        const minY = Math.min(...kurve);
+        const { min: minY, max: maxY } = getArrayMinMax(kurve);
         const ySpan = (maxY - minY) || 1;
 
         let points = [];
@@ -1937,6 +2124,242 @@
         }
 
         return { sequence, bpm, mode, jumpIntensity, chordVoices, body: { female: voiceChar, child: 0 } };
+    }
+
+    function getArrayMinMax(arr) {
+        let min = Infinity;
+        let max = -Infinity;
+        for (let i = 0; i < arr.length; i++) {
+            const v = Number(arr[i]);
+            if (!Number.isFinite(v)) continue;
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+        if (min === Infinity) return { min: 0, max: 0 };
+        return { min, max };
+    }
+
+    /**
+     * Erzeugt pro Panorama-Segment in `vinylSegments` exakt 1 offenen 4-stimmigen Alpen-Jodel-Akkord
+     * mit proportionaler Segment-Dauer (oder gleichmäßige Chunks falls `vinylSegments` leer ist).
+     */
+    async function planVinylChords(vinylSegments, vinylArray, synthSettings = {}, options = {}) {
+        cancelVinylHqPrefetch();
+        vinylHqCache.clear();
+        const rawArr = Array.isArray(vinylArray) ? vinylArray : [];
+        const kurve = [];
+        for (let i = 0; i < rawArr.length; i++) {
+            const pt = rawArr[i];
+            if (typeof pt === 'number') {
+                if (Number.isFinite(pt)) kurve.push(pt);
+            } else if (pt && typeof pt === 'object') {
+                const v = (pt.y !== undefined && Number.isFinite(Number(pt.y))) ? Number(pt.y) : Number(pt.rawY);
+                if (Number.isFinite(v)) kurve.push(v);
+            }
+        }
+        if (kurve.length < 4) {
+            throw new Error("Zu wenige Vinyl-Konturpunkte für Chimera Jodel-Akkorde.");
+        }
+
+        const totalLen = kurve.length;
+        const defaultVinylDur = ((root.vinylTotalRotations || 20) / 33) * 60;
+        const totalDurationSec = Math.max(4.0, Number(options.targetDurationSec) || defaultVinylDur);
+
+        const scaleName = (synthSettings.scale || 'pentatonic').toLowerCase();
+        const scale = SCALES[scaleName] || SCALES.pentatonic;
+        const octaves = Math.max(1, Math.min(6, parseInt(synthSettings.oktaven ?? synthSettings.octaves, 10) || 4));
+        const baseMidi = 48 + Math.max(0, octaves - 3) * 3;
+        const voiceChar = options.voiceCharacter !== undefined ? options.voiceCharacter : currentVoiceMorph;
+        const jumpIntensity = options.jumpIntensity !== undefined ? options.jumpIntensity : 0.7;
+
+        const { min: globalMinY, max: globalMaxY } = getArrayMinMax(kurve);
+        const globalSpan = (globalMaxY - globalMinY) || 1;
+        const seqId = ++vinylSeqCounter;
+
+        let segList;
+        if (Array.isArray(vinylSegments) && vinylSegments.length > 0) {
+            segList = vinylSegments;
+        } else {
+            const chunkCount = Math.max(4, Math.min(48, Math.round(totalLen / 2400)));
+            segList = [];
+            for (let i = 0; i < chunkCount; i++) {
+                const sIdx = Math.floor((i * totalLen) / chunkCount);
+                const eIdx = Math.max(sIdx + 1, Math.floor(((i + 1) * totalLen) / chunkCount));
+                segList.push({
+                    panoId: null,
+                    titel: `Rille ${i + 1}`,
+                    startIdx: sIdx,
+                    endIdx: eIdx
+                });
+            }
+        }
+
+        const prepared = [];
+        let totalCoveredLen = 0;
+        for (let i = 0; i < segList.length; i++) {
+            const seg = segList[i] || {};
+            const startIdx = Math.max(0, Math.min(totalLen - 1, Math.floor(Number(seg.startIdx) || 0)));
+            const endIdx = Math.max(startIdx + 1, Math.min(totalLen, Math.ceil(Number(seg.endIdx) || totalLen)));
+            const segLen = endIdx - startIdx;
+            if (segLen <= 0) continue;
+            totalCoveredLen += segLen;
+            prepared.push({
+                panoId: seg.panoId || null,
+                titel: String(seg.titel || seg.panoId || `Panorama ${i + 1}`).trim(),
+                startIdx,
+                endIdx,
+                segLen
+            });
+        }
+
+        if (prepared.length === 0) {
+            throw new Error("Keine gültigen Vinyl-Segmente für Jodel-Akkorde vorhanden.");
+        }
+
+        const bpm = 120;
+        const beatSec = 60 / bpm;
+        const isMinor = (scaleName === 'minor' || scaleName === 'dorian' || scaleName === 'hirajoshi');
+        const PAN_4 = [-0.55, -0.18, 0.18, 0.55];
+
+        const chordSegments = [];
+        const notes = [];
+        let accTimeSec = 0;
+
+        for (let sIdx = 0; sIdx < prepared.length; sIdx++) {
+            const seg = prepared[sIdx];
+            const segDurSec = Math.max(0.4, (seg.segLen / Math.max(1, totalCoveredLen)) * totalDurationSec);
+
+            let minLocal = Infinity;
+            let maxLocal = -Infinity;
+            let minLocalIdx = seg.startIdx;
+            let maxLocalIdx = seg.startIdx;
+            let sumLocal = 0;
+            for (let k = seg.startIdx; k < seg.endIdx; k++) {
+                const v = kurve[k];
+                sumLocal += v;
+                if (v < minLocal) { minLocal = v; minLocalIdx = k; }
+                if (v > maxLocal) { maxLocal = v; maxLocalIdx = k; }
+            }
+
+            const relPeak = ((globalMaxY - minLocal) / globalSpan) * 100;
+            const relValley = ((globalMaxY - maxLocal) / globalSpan) * 100;
+            const avgY = sumLocal / seg.segLen;
+            const relAvg = ((globalMaxY - avgY) / globalSpan) * 100;
+            const isPeak = relPeak >= (100 - relValley);
+
+            const degIdx = Math.min(scale.length - 1, Math.max(0, Math.floor((Math.max(0, Math.min(100, relAvg)) / 100) * scale.length)));
+            const rootMidi = Math.max(45, Math.min(60, Math.round(baseMidi + scale[degIdx])));
+            const intervals = relPeak >= 78
+                ? [0, 7, 12, 19]
+                : [0, 7, 12, isMinor ? 15 : 16];
+
+            const pickUpSec = Math.min(0.22, segDurSec * 0.14);
+            const tailSec = Math.min(0.35, segDurSec * 0.18);
+            const holdSec = Math.max(0.18, segDurSec - pickUpSec - tailSec);
+
+            const chordVoices = intervals.map((interval, vIdx) => {
+                const mainMidi = Math.min(85, Math.max(45, rootMidi + interval));
+                const isFalsetto = (vIdx >= 2) || (isPeak && vIdx === 1);
+                const spreadOffset = (vIdx % 2 === 0 ? -0.05 : 0.05);
+                const rawFemale = isFalsetto
+                    ? Math.min(0.95, Math.max(0.48, voiceChar + 0.22 + spreadOffset))
+                    : Math.max(0.05, Math.min(0.52, voiceChar - 0.18 + spreadOffset));
+                const introMidi = Math.max(45, rootMidi + (vIdx >= 2 ? 12 : 0));
+                const endMidi = Math.max(45, rootMidi + (vIdx >= 3 ? 12 : (vIdx >= 1 ? 7 : 0)));
+                const introVowel = isFalsetto ? 'o' : 'u';
+                const holdVowel = isFalsetto ? (vIdx % 2 === 0 ? 'i' : 'e') : (vIdx % 2 === 0 ? 'o' : 'u');
+                const endVowel = 'u';
+
+                const voiceNotes = [
+                    {
+                        midi: introMidi,
+                        beats: pickUpSec / beatSec,
+                        rampIn: 0.025,
+                        isFalsetto: false,
+                        vowel: introVowel,
+                        syl: makeSyllable('jo', ['j'], introVowel, 0, false, false),
+                        durationSec: pickUpSec
+                    },
+                    {
+                        midi: mainMidi,
+                        beats: holdSec / beatSec,
+                        rampIn: isFalsetto ? 0.022 : 0.035,
+                        isFalsetto,
+                        vowel: holdVowel,
+                        syl: makeSyllable(isFalsetto ? 'hi' : 'jo', [isFalsetto ? 'h' : 'j'], holdVowel, 1, false, false),
+                        durationSec: holdSec
+                    },
+                    {
+                        midi: endMidi,
+                        beats: tailSec / beatSec,
+                        rampIn: 0.05,
+                        isFalsetto: false,
+                        vowel: endVowel,
+                        syl: makeSyllable('du', ['d'], endVowel, 0, true, true),
+                        durationSec: tailSec
+                    }
+                ];
+
+                return {
+                    voiceIndex: vIdx,
+                    kind: isFalsetto ? 'peak' : 'valley',
+                    midi: mainMidi,
+                    f0Hz: Math.round(440 * Math.pow(2, (mainMidi - 69) / 12) * 10) / 10,
+                    vowel: holdVowel,
+                    isFalsetto,
+                    pan: PAN_4[vIdx] || 0,
+                    body: { female: Math.round(rawFemale * 100) / 100, child: 0 },
+                    syllableLabel: `/${holdVowel}/ ${isFalsetto ? 'FALSETT' : 'BRUST'}`,
+                    notes: voiceNotes
+                };
+            });
+
+            chordSegments.push({
+                seqId,
+                index: sIdx,
+                panoId: seg.panoId,
+                titel: seg.titel,
+                startTimeSec: accTimeSec,
+                durationSec: segDurSec,
+                kind: isPeak ? 'peak' : 'valley',
+                rootMidi,
+                chordVoices
+            });
+
+            const chosenX = isPeak ? minLocalIdx : maxLocalIdx;
+            const chosenY = isPeak ? minLocal : maxLocal;
+            notes.push({
+                midi: rootMidi,
+                beats: segDurSec / beatSec,
+                vowel: isPeak ? 'i' : 'o',
+                isFalsetto: isPeak,
+                point: {
+                    x: chosenX,
+                    y: chosenY,
+                    hoehe: isPeak ? relPeak : relValley,
+                    kind: isPeak ? 'peak' : 'valley'
+                }
+            });
+
+            accTimeSec += segDurSec;
+        }
+
+        const seqResult = {
+            engine: 'chimera',
+            version: 3,
+            seqId,
+            mode: 'vinyl_chords',
+            isVinyl: true,
+            isVinylChords: true,
+            bpm,
+            totalTime: accTimeSec,
+            body: { female: voiceChar, child: 0 },
+            jumpIntensity,
+            chordSegments,
+            notes
+        };
+        void prefetchVinylHq(seqResult, 0, 2, voiceChar);
+        return seqResult;
     }
 
     /**
@@ -2273,12 +2696,214 @@
     }
 
     /**
+     * Spielt eine Vinyl-Jodel-Akkordfolge mit Lookahead-Scheduler (50 ms) und
+     * automatischer Segment-Knoten-Bereinigung ab (speichersicher für 15+ Min.).
+     */
+    async function playVinylChordsPlan(chimeraSeq, options = {}, callbacks = {}) {
+        stop();
+
+        const segments = chimeraSeq.chordSegments;
+        const speedMultiplier = Math.max(1 / 33, Math.min(3.5, Number(options.speedMultiplier) || 1.0));
+        const startOffsetOrigSec = Math.max(0, Number(options.startOffsetSec) || 0);
+        const startOffsetSec = startOffsetOrigSec / speedMultiplier;
+        const effectiveBpm = (chimeraSeq.bpm || 120) * speedMultiplier;
+        const jumpInt = chimeraSeq.jumpIntensity !== undefined ? chimeraSeq.jumpIntensity : 0.7;
+        const seqFemale = (chimeraSeq.body && Number.isFinite(chimeraSeq.body.female)) ? chimeraSeq.body.female : currentVoiceMorph;
+        const optBody = options.body || chimeraSeq.body || { female: currentVoiceMorph, child: 0 };
+        const optFemale = Number.isFinite(optBody.female) ? optBody.female : seqFemale;
+        const femaleDelta = optFemale - seqFemale;
+
+        const ctx = getOrCreateAudioContext(null);
+        audioCtx = ctx;
+        if (ctx && ctx.state === 'suspended') {
+            try { await ctx.resume(); } catch (_) {}
+        }
+
+        const atlas = await ensureSampleAtlasLoaded();
+        if (atlas) {
+            usingSampleEngine = true;
+            usingFallbackEngine = false;
+            currentSampleRate = atlas.sampleRate;
+        } else {
+            usingFallbackEngine = true;
+            usingSampleEngine = false;
+        }
+
+        const playFn = atlas ? playSampleJodelNotes : playFallbackFormantNotes;
+        const totalOrigSec = chimeraSeq.totalTime || segments.reduce((sum, s) => sum + (s.durationSec || 0), 0);
+        const totalScaledSec = totalOrigSec / speedMultiplier;
+
+        let firstIdx = segments.findIndex(seg => ((seg.startTimeSec + seg.durationSec) / speedMultiplier) > startOffsetSec);
+        if (firstIdx < 0) firstIdx = Math.max(0, segments.length - 1);
+
+        const firstSeg = segments[firstIdx];
+        const firstKey = firstSeg ? getVinylSegCacheKey(firstSeg, optFemale, jumpInt) : '';
+        if (firstKey && !vinylHqCache.has(firstKey) && vinylHqInFlight.has(firstKey)) {
+            await Promise.race([
+                vinylHqInFlight.get(firstKey).catch(() => null),
+                new Promise(resolve => setTimeout(resolve, 1200))
+            ]);
+        }
+
+        const startCtxTime = ctx.currentTime + 0.045;
+        const totalEndCtxTime = startCtxTime + Math.max(0.2, totalScaledSec - startOffsetSec) + 0.18;
+        let nextIdx = firstIdx;
+
+        isPlayingState = true;
+        isPlayingVinylChords = true;
+        usingCachedHqEngine = false;
+
+        function activateSegmentTelemetry(seg) {
+            if (!isPlayingState) return;
+            const isPeak = seg.kind === 'peak';
+            const voices = seg.chordVoices || [];
+            activeChoirFaces = voices.map((v, idx) => ({
+                voiceIndex: idx,
+                telemetry: null,
+                body: {
+                    female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) || 0.4) + femaleDelta)),
+                    child: 0
+                },
+                sampleRate: currentSampleRate,
+                syllableLabel: v.syllableLabel || `/${v.vowel || 'o'}/`,
+                vowel: v.vowel || 'o',
+                kind: v.kind || (v.isFalsetto ? 'peak' : 'valley'),
+                f0Hz: v.f0Hz || 220,
+                playing: true
+            }));
+            currentSyllableLabel = `${seg.titel || 'Vinyl'} · ${isPeak ? 'FALSETT' : 'BRUST'}`;
+            const leadVoice = voices[voices.length - 1] || voices[0];
+            currentStepMeta = {
+                vowel: (leadVoice && leadVoice.vowel) || (isPeak ? 'i' : 'o'),
+                kind: isPeak ? 'peak' : 'valley',
+                f0Hz: (leadVoice && leadVoice.f0Hz) || 220,
+                playing: true
+            };
+            if (typeof callbacks.onStep === 'function') {
+                try { callbacks.onStep(seg.index, seg); } catch (_) {}
+            }
+        }
+
+        function scheduleSegment(seg, segCtxStart, segOffsetSec) {
+            const voices = seg.chordVoices || [];
+            if (!voices.length) return;
+            const gainPerVoice = Math.min(0.45, 0.78 / Math.sqrt(voices.length));
+            const nodesBefore = activeFallbackNodes.length;
+            const segRemDurSec = Math.max(0.1, (seg.durationSec / speedMultiplier) - segOffsetSec);
+
+            evictVinylHqCache(seg.index);
+            void prefetchVinylHq(chimeraSeq, seg.index + 1, 2, optFemale);
+
+            const hqKey = getVinylSegCacheKey(seg, optFemale, jumpInt);
+            const hqEntry = hqKey ? vinylHqCache.get(hqKey) : null;
+
+            if (hqEntry && hqEntry.audioBuffer) {
+                usingCachedHqEngine = true;
+                const dest = (usesSharedAudioCtx && root.masterCompressor) ? root.masterCompressor : ctx.destination;
+                const src = ctx.createBufferSource();
+                src.buffer = hqEntry.audioBuffer;
+                src.playbackRate.setValueAtTime(speedMultiplier, segCtxStart);
+
+                const env = ctx.createGain();
+                const fadeOutStart = Math.max(segCtxStart + 0.03, segCtxStart + segRemDurSec - 0.04);
+                env.gain.setValueAtTime(0.0001, segCtxStart);
+                env.gain.linearRampToValueAtTime(0.95, segCtxStart + 0.025);
+                env.gain.setValueAtTime(0.95, fadeOutStart);
+                env.gain.exponentialRampToValueAtTime(0.0001, fadeOutStart + 0.08);
+
+                src.connect(env);
+                env.connect(dest);
+
+                const bufOffset = Math.max(0, Math.min(Math.max(0, hqEntry.audioBuffer.duration - 0.05), segOffsetSec * speedMultiplier));
+                src.start(segCtxStart, bufOffset);
+                src.stop(fadeOutStart + 0.1);
+                activeFallbackNodes.push(src, env);
+            } else {
+                usingCachedHqEngine = false;
+                for (let vIdx = 0; vIdx < voices.length; vIdx++) {
+                    const v = voices[vIdx];
+                    const voiceBody = {
+                        female: Math.max(0.05, Math.min(0.95, ((v.body && v.body.female) || currentVoiceMorph) + femaleDelta)),
+                        child: 0
+                    };
+                    playFn(v.notes || [], effectiveBpm, voiceBody, segOffsetSec, {
+                        panValue: v.pan || 0,
+                        gainScale: gainPerVoice,
+                        jumpIntensity: jumpInt,
+                        startAtTime: segCtxStart,
+                        isChord: true,
+                        voiceIdx: vIdx
+                    });
+                }
+            }
+
+            const segNodes = activeFallbackNodes.slice(nodesBefore);
+            const delayUntilStartMs = Math.max(0, (segCtxStart - ctx.currentTime) * 1000);
+
+            if (delayUntilStartMs <= 45) {
+                activateSegmentTelemetry(seg);
+            } else {
+                const telTimer = setTimeout(() => activateSegmentTelemetry(seg), delayUntilStartMs);
+                activeUiTimers.push(telTimer);
+            }
+
+            if (segNodes.length > 0) {
+                const cleanupMs = Math.max(300, delayUntilStartMs + (segRemDurSec + 0.8) * 1000);
+                const cleanupTimer = setTimeout(() => {
+                    const segSet = new Set(segNodes);
+                    segNodes.forEach(n => {
+                        try { if (typeof n.disconnect === 'function') n.disconnect(); } catch (_) {}
+                    });
+                    activeFallbackNodes = activeFallbackNodes.filter(n => !segSet.has(n));
+                    if (activeSampleTiltFilters.length > 24) {
+                        activeSampleTiltFilters = activeSampleTiltFilters.slice(-24);
+                    }
+                }, cleanupMs);
+                activeUiTimers.push(cleanupTimer);
+            }
+        }
+
+        function tickScheduler() {
+            if (!isPlayingState) return;
+            const lookaheadCtxTime = ctx.currentTime + 0.25;
+            while (nextIdx < segments.length) {
+                const seg = segments[nextIdx];
+                const segScaledStart = seg.startTimeSec / speedMultiplier;
+                const segCtxStart = startCtxTime + Math.max(0, segScaledStart - startOffsetSec);
+                if (segCtxStart > lookaheadCtxTime) break;
+
+                const segOffsetSec = (nextIdx === firstIdx) ? Math.max(0, startOffsetSec - segScaledStart) : 0;
+                scheduleSegment(seg, segCtxStart, segOffsetSec);
+                nextIdx++;
+            }
+
+            if (nextIdx >= segments.length && ctx.currentTime >= totalEndCtxTime) {
+                stop();
+                if (typeof callbacks.onComplete === 'function') {
+                    try { callbacks.onComplete(segments.length); } catch (_) {}
+                }
+            }
+        }
+
+        tickScheduler();
+        if (isPlayingState) {
+            vinylChoirTimer = setInterval(tickScheduler, 50);
+        }
+
+        return { plan: { end: totalScaledSec }, durationSec: totalScaledSec };
+    }
+
+    /**
      * Spielt ein erzeugtes oder aus Supabase geladenes Chimera-AI-Preset ab.
-     * Unterstützt Chor ('chord'), L->R, R->L, Tempo-Scaling & Start-Offset.
+     * Unterstützt Vinyl-Chords, Chor ('chord'), L->R, R->L, Tempo-Scaling & Start-Offset.
      */
     async function playPlan(chimeraSeq, options = {}, callbacks = {}) {
         if (!chimeraSeq || chimeraSeq.engine !== 'chimera' || !Array.isArray(chimeraSeq.notes) || chimeraSeq.notes.length === 0) {
             throw new Error("Ungültige oder veraltete AI-Sequenz (kein Chimera-Format).");
+        }
+
+        if (chimeraSeq.isVinylChords && Array.isArray(chimeraSeq.chordSegments) && chimeraSeq.chordSegments.length > 0) {
+            return await playVinylChordsPlan(chimeraSeq, options, callbacks);
         }
 
         if (chimeraSeq.mode === 'chord' && Array.isArray(chimeraSeq.chordVoices) && chimeraSeq.chordVoices.length > 1) {
@@ -2496,10 +3121,12 @@
         buildSequenceFromSkyline,
         normalizeContour,
         planFromContour,
+        planVinylChords,
         playPlan,
         renderHqToCache,
         hasCachedHq,
         cancelHqRender,
+        prefetchVinylHq,
         onTelemetry,
         getStatus,
         getChoirFaces: () => (activeChoirFaces.length > 0 ? activeChoirFaces : null),

@@ -755,8 +755,9 @@
     }
 
     /**
-     * Erzeugt aus Vinyl-Segmenten (mehrere aneinandergehängte Panoramen) eine
-     * geographisch getaggte Prism-Akkordprogression (max. 16 Akkorde).
+     * Erzeugt pro Segment in vinylSegments exakt 1 Akkord & Ankerpunkt (100% Abdeckung)
+     * inklusive proportionaler Segment-Gewichte (`weights`).
+     * Bei leerem `vinylSegments` werden gleichgewichtete Segmente (~600 Punkte/Rille) erzeugt.
      */
     function fromVinylSegments(vinylSegments, vinylArray, synthSettings) {
         const s = Object.assign({
@@ -766,13 +767,12 @@
             mutation: 1.0
         }, synthSettings || {});
 
-        if (!Array.isArray(vinylSegments) || vinylSegments.length === 0) {
-            return fromLandscapeData(vinylArray, synthSettings, { maxAnchors: 8 });
-        }
-
         const kurve = extractCurveArray(vinylArray);
         if (kurve.length === 0) {
-            return fromLandscapeData(vinylArray, synthSettings, { maxAnchors: 8 });
+            const fb = fromLandscapeData(vinylArray, synthSettings, { maxAnchors: 8 });
+            const n = Math.max(1, fb.chords.length);
+            fb.weights = fb.chords.map(() => 1 / n);
+            return fb;
         }
 
         const totalLen = kurve.length;
@@ -780,53 +780,54 @@
         const { min: globalMinY, max: globalMaxY } = getArrayMinMax(kurve);
         const globalSpan = (globalMaxY - globalMinY) || 1;
 
-        let segList = vinylSegments.slice();
-        if (segList.length > 16) {
-            const sampled = [];
-            for (let i = 0; i < 16; i++) {
-                const idx = Math.floor((i * segList.length) / 16);
-                sampled.push(segList[idx]);
+        let segList;
+        if (Array.isArray(vinylSegments) && vinylSegments.length > 0) {
+            segList = vinylSegments;
+        } else {
+            const segCount = Math.max(4, Math.min(48, Math.round(totalLen / 600)));
+            segList = [];
+            for (let i = 0; i < segCount; i++) {
+                const startIdx = Math.floor((i * totalLen) / segCount);
+                const endIdx = Math.max(startIdx + 1, Math.floor(((i + 1) * totalLen) / segCount));
+                segList.push({
+                    panoId: null,
+                    titel: `Seg ${i + 1}`,
+                    lat: null,
+                    lng: null,
+                    startIdx,
+                    endIdx
+                });
             }
-            segList = sampled;
         }
 
-        const pointsPerSeg = segList.length <= 8 ? 2 : 1;
         const rawAnchors = [];
+        let totalCoveredLen = 0;
 
         for (let sIdx = 0; sIdx < segList.length; sIdx++) {
             const seg = segList[sIdx] || {};
             const startIdx = clamp(Math.floor(Number(seg.startIdx) || 0), 0, totalLen - 1);
             const endIdx = clamp(Math.ceil(Number(seg.endIdx) || totalLen), startIdx + 1, totalLen);
-            const segSlice = kurve.slice(startIdx, endIdx);
-            if (segSlice.length === 0) continue;
+            const segLen = endIdx - startIdx;
+            if (segLen <= 0) continue;
 
             let minLocal = Infinity;
             let maxLocal = -Infinity;
-            let minLocalIdx = 0;
-            let maxLocalIdx = 0;
-            for (let i = 0; i < segSlice.length; i++) {
-                if (segSlice[i] < minLocal) { minLocal = segSlice[i]; minLocalIdx = i; }
-                if (segSlice[i] > maxLocal) { maxLocal = segSlice[i]; maxLocalIdx = i; }
+            let minLocalIdx = startIdx;
+            let maxLocalIdx = startIdx;
+            for (let i = startIdx; i < endIdx; i++) {
+                const val = kurve[i];
+                if (val < minLocal) { minLocal = val; minLocalIdx = i; }
+                if (val > maxLocal) { maxLocal = val; maxLocalIdx = i; }
             }
 
-            const chosen = [];
-            const peakGlobalX = startIdx + minLocalIdx;
-            const valleyGlobalX = startIdx + maxLocalIdx;
             const peakHoehe = ((globalMaxY - minLocal) / globalSpan) * 100;
             const valleyHoehe = ((globalMaxY - maxLocal) / globalSpan) * 100;
+            const usePeak = peakHoehe >= (100 - valleyHoehe);
 
-            if (pointsPerSeg === 2 && segSlice.length >= 4 && peakGlobalX !== valleyGlobalX) {
-                chosen.push({ x: peakGlobalX, y: minLocal, hoehe: peakHoehe, kind: 'peak' });
-                chosen.push({ x: valleyGlobalX, y: maxLocal, hoehe: valleyHoehe, kind: 'valley' });
-                chosen.sort((a, b) => a.x - b.x);
-            } else {
-                const usePeak = peakHoehe >= (100 - valleyHoehe);
-                if (usePeak) {
-                    chosen.push({ x: peakGlobalX, y: minLocal, hoehe: peakHoehe, kind: 'peak' });
-                } else {
-                    chosen.push({ x: valleyGlobalX, y: maxLocal, hoehe: valleyHoehe, kind: 'valley' });
-                }
-            }
+            const chosenX = usePeak ? minLocalIdx : maxLocalIdx;
+            const chosenY = usePeak ? minLocal : maxLocal;
+            const chosenHoehe = usePeak ? peakHoehe : valleyHoehe;
+            const kind = usePeak ? 'peak' : 'valley';
 
             const lat = Number(seg.lat);
             const lng = Number(seg.lng);
@@ -836,37 +837,43 @@
             const startNorm = totalLen > 1 ? startIdx / spanX : 0;
             const endNorm = totalLen > 1 ? (endIdx - 1) / spanX : 1;
 
-            for (const pt of chosen) {
-                if (rawAnchors.length >= 16) break;
-                rawAnchors.push({
-                    panoId: seg.panoId || null,
-                    titel: rawTitle,
-                    shortTitle,
-                    latLng,
-                    startNorm,
-                    endNorm,
-                    x: pt.x,
-                    xNorm: totalLen > 1 ? clamp(pt.x / spanX, 0, 1) : 0.5,
-                    y: pt.y,
-                    hoehe: pt.hoehe,
-                    kind: pt.kind
-                });
-            }
-            if (rawAnchors.length >= 16) break;
+            totalCoveredLen += segLen;
+            rawAnchors.push({
+                panoId: seg.panoId || null,
+                titel: rawTitle,
+                shortTitle,
+                latLng,
+                startNorm,
+                endNorm,
+                segLen,
+                x: chosenX,
+                xNorm: totalLen > 1 ? clamp(chosenX / spanX, 0, 1) : 0.5,
+                y: chosenY,
+                hoehe: chosenHoehe,
+                kind
+            });
         }
 
         if (rawAnchors.length === 0) {
-            return fromLandscapeData(kurve, synthSettings, { maxAnchors: 8 });
+            const fb = fromLandscapeData(kurve, synthSettings, { maxAnchors: 8 });
+            const n = Math.max(1, fb.chords.length);
+            fb.weights = fb.chords.map(() => 1 / n);
+            return fb;
         }
 
         const parsedChords = [];
         const anchors = [];
+        const weights = [];
         let prevSymbol = null;
 
         rawAnchors.forEach((item, idx) => {
+            const weight = totalCoveredLen > 0
+                ? (item.segLen / totalCoveredLen)
+                : (1 / rawAnchors.length);
             const parsed = resolveAnchorChord(item.hoehe, item.kind, s, prevSymbol);
             prevSymbol = parsed.symbol;
             parsedChords.push(parsed);
+            weights.push(weight);
             anchors.push({
                 index: idx,
                 panoId: item.panoId,
@@ -879,6 +886,7 @@
                 y: item.y,
                 hoehe: item.hoehe,
                 kind: item.kind,
+                weight,
                 chord: parsed.symbol,
                 label: `${item.shortTitle} · ${parsed.symbol}`
             });
@@ -888,6 +896,7 @@
         return {
             chords: parsedChords.map(c => c.symbol),
             voices,
+            weights,
             anchors,
             kurve,
             source: 'vinyl'
@@ -933,11 +942,63 @@
     }
 
     /**
-     * Smoothstep-Interpolation für eine einzelne Stimme zu Zeitpunkt `timeSec`.
+     * Berechnet gewichtete Startzeiten und Dauern für `chordCount` Akkorde über `totalDurationSec`.
      */
-    function sampleVoiceMidi(voices, voiceIdx, timeSec, secondsPerChord) {
+    function computeTimeline(chordCount, totalDurationSec, weights) {
+        const count = Math.max(1, parseInt(chordCount, 10) || 1);
+        const totalDuration = Math.max(0.05, Number(totalDurationSec) || count);
+        let normWeights;
+        if (Array.isArray(weights) && weights.length === count) {
+            const clean = weights.map(w => (Number.isFinite(Number(w)) && Number(w) > 0) ? Number(w) : (1 / count));
+            const sum = clean.reduce((a, b) => a + b, 0) || 1;
+            normWeights = clean.map(w => w / sum);
+        } else {
+            normWeights = Array(count).fill(1 / count);
+        }
+        const chordDurations = normWeights.map(w => w * totalDuration);
+        const chordStarts = [];
+        let acc = 0;
+        for (let i = 0; i < count; i++) {
+            chordStarts.push(acc);
+            acc += chordDurations[i];
+        }
+        return { chordStarts, chordDurations, totalDuration };
+    }
+
+    /**
+     * Smoothstep-Interpolation für eine einzelne Stimme zu Zeitpunkt `timeSec`.
+     * Unterstützt optional gewichtete Akkord-Dauern über `timeline` ({ chordStarts, chordDurations, totalDuration }).
+     */
+    function sampleVoiceMidi(voices, voiceIdx, timeSec, secondsPerChord, timeline) {
         const count = voices.length;
         if (!count || secondsPerChord <= 0) return 60;
+
+        if (timeline && Array.isArray(timeline.chordStarts) && timeline.chordStarts.length === count && timeline.totalDuration > 0) {
+            const totalLoop = timeline.totalDuration;
+            const wrapped = ((timeSec % totalLoop) + totalLoop) % totalLoop;
+            let lo = 0;
+            let hi = count - 1;
+            while (lo < hi) {
+                const mid = (lo + hi + 1) >> 1;
+                if (timeline.chordStarts[mid] <= wrapped) lo = mid;
+                else hi = mid - 1;
+            }
+            const chordIdx = lo;
+            const nextIdx = (chordIdx + 1) % count;
+            const currentNote = (voices[chordIdx] && voices[chordIdx][voiceIdx] !== undefined) ? voices[chordIdx][voiceIdx] : 60;
+            const nextNote = (voices[nextIdx] && voices[nextIdx][voiceIdx] !== undefined) ? voices[nextIdx][voiceIdx] : currentNote;
+
+            const dur = Math.max(0.01, (timeline.chordDurations && timeline.chordDurations[chordIdx]) || secondsPerChord);
+            const localT = Math.max(0, wrapped - timeline.chordStarts[chordIdx]);
+            const glideDuration = Math.min(dur * 0.4, 0.9);
+            const glideStart = dur - glideDuration;
+            if (localT < glideStart || glideDuration <= 0) {
+                return currentNote;
+            }
+            const h = Math.max(0, Math.min(1, (localT - glideStart) / glideDuration));
+            const smooth = h * h * (3 - 2 * h);
+            return currentNote + (nextNote - currentNote) * smooth;
+        }
 
         const totalLoop = secondsPerChord * count;
         const wrapped = ((timeSec % totalLoop) + totalLoop) % totalLoop;
@@ -971,6 +1032,7 @@
         extractCurveArray,
         fromLandscapeData,
         fromVinylSegments,
+        computeTimeline,
         getPreset,
         sampleVoiceMidi
     };
