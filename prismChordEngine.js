@@ -357,6 +357,531 @@
         };
     }
 
+    function clamp(val, min, max) {
+        return Math.max(min, Math.min(max, val));
+    }
+
+    /**
+     * Extrahiert ein reines Zahlen-Array aus verschiedenen Panorama-/Relief-Datenformaten:
+     * - number[]
+     * - Array<{ y, rawY }>
+     * - Objekt mit .kurve_y oder .kurve_y_array (Array oder JSON-String)
+     */
+    function extractCurveArray(datenOrCurve) {
+        if (datenOrCurve === null || datenOrCurve === undefined) return [];
+
+        let target = datenOrCurve;
+        if (typeof target === 'string') {
+            try {
+                target = JSON.parse(target);
+            } catch (_) {
+                return [];
+            }
+        }
+
+        if (!Array.isArray(target) && typeof target === 'object') {
+            if (target.kurve_y !== undefined && target.kurve_y !== null) {
+                return extractCurveArray(target.kurve_y);
+            }
+            if (target.kurve_y_array !== undefined && target.kurve_y_array !== null) {
+                return extractCurveArray(target.kurve_y_array);
+            }
+            return [];
+        }
+
+        if (!Array.isArray(target)) return [];
+
+        const out = [];
+        for (let i = 0; i < target.length; i++) {
+            const pt = target[i];
+            if (typeof pt === 'number') {
+                if (Number.isFinite(pt)) out.push(pt);
+            } else if (pt && typeof pt === 'object') {
+                if (pt.y !== undefined && Number.isFinite(Number(pt.y))) {
+                    out.push(Number(pt.y));
+                } else if (pt.rawY !== undefined && Number.isFinite(Number(pt.rawY))) {
+                    out.push(Number(pt.rawY));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Lokaler Peak/Valley-Detektor als Fallback, falls window.findePunkte nicht geladen ist.
+     * Konvention wie audio.js: kleines Y = Gipfel (hoehe 100), großes Y = Tal (hoehe 0).
+     */
+    function detectLocalPoints(kurve, maxAnzahl, minAbstand, sensibilitaet, typ) {
+        if (!Array.isArray(kurve) || kurve.length < 3 || maxAnzahl <= 0) return [];
+        const windowRange = Math.max(1, Math.min(Math.floor((kurve.length - 1) / 2), (parseInt(sensibilitaet, 10) || 0) + 2));
+        const maxY = Math.max(...kurve);
+        const minY = Math.min(...kurve);
+        const span = (maxY - minY) || 1;
+        const spacing = Math.max(1, parseInt(minAbstand, 10) || 1);
+
+        const candidates = [];
+        for (let i = windowRange; i < kurve.length - windowRange; i++) {
+            let isPeak = true;
+            let isValley = true;
+            for (let j = 1; j <= windowRange; j++) {
+                if (kurve[i] > kurve[i - j] || kurve[i] > kurve[i + j]) isPeak = false;
+                if (kurve[i] < kurve[i - j] || kurve[i] < kurve[i + j]) isValley = false;
+            }
+            if ((typ === 'gipfel' && isPeak) || (typ === 'tal' && isValley)) {
+                const hoehe = ((maxY - kurve[i]) / span) * 100;
+                candidates.push({ x: i, y: kurve[i], hoehe });
+            }
+        }
+
+        if (typ === 'gipfel') candidates.sort((a, b) => b.hoehe - a.hoehe);
+        else candidates.sort((a, b) => a.hoehe - b.hoehe);
+
+        const filtered = [];
+        for (const p of candidates) {
+            if (filtered.some(f => Math.abs(p.x - f.x) < spacing)) continue;
+            filtered.push(p);
+            if (filtered.length >= maxAnzahl) break;
+        }
+        return filtered;
+    }
+
+    function capAnchorsSpatially(points, kurveLen, maxAnchors) {
+        if (points.length <= maxAnchors) return points.slice();
+        const cap = Math.max(2, maxAnchors);
+        const spanX = Math.max(1, kurveLen - 1);
+        const bins = Array.from({ length: cap }, () => []);
+
+        points.forEach((pt, idx) => {
+            const binIdx = Math.min(cap - 1, Math.max(0, Math.floor((pt.x / spanX) * cap)));
+            bins[binIdx].push({ pt, idx });
+        });
+
+        const prominence = pt => (pt.kind === 'peak' ? pt.hoehe : (100 - pt.hoehe));
+        const chosenIndices = new Set();
+
+        for (let b = 0; b < cap; b++) {
+            if (bins[b].length > 0) {
+                bins[b].sort((a, c) => prominence(c.pt) - prominence(a.pt));
+                chosenIndices.add(bins[b][0].idx);
+            }
+        }
+
+        if (chosenIndices.size < cap) {
+            const remaining = points
+                .map((pt, idx) => ({ pt, idx }))
+                .filter(item => !chosenIndices.has(item.idx))
+                .sort((a, c) => prominence(c.pt) - prominence(a.pt));
+            for (const item of remaining) {
+                if (chosenIndices.size >= cap) break;
+                chosenIndices.add(item.idx);
+            }
+        }
+
+        return Array.from(chosenIndices)
+            .sort((a, b) => a - b)
+            .map(idx => points[idx]);
+    }
+
+    function sampleSegmentAnchors(kurve, numSegments) {
+        const len = kurve.length;
+        if (len === 0) return [];
+        const maxY = Math.max(...kurve);
+        const minY = Math.min(...kurve);
+        const span = (maxY - minY) || 1;
+        const count = Math.max(2, numSegments || 4);
+        const out = [];
+
+        for (let s = 0; s < count; s++) {
+            const start = Math.floor((s * len) / count);
+            const end = Math.max(start + 1, Math.floor(((s + 1) * len) / count));
+            let bestIdx = Math.min(len - 1, Math.floor((start + end - 1) / 2));
+            let segMin = Infinity;
+            let segMax = -Infinity;
+            let segMinIdx = bestIdx;
+            let segMaxIdx = bestIdx;
+            for (let i = start; i < end; i++) {
+                if (kurve[i] < segMin) { segMin = kurve[i]; segMinIdx = i; }
+                if (kurve[i] > segMax) { segMax = kurve[i]; segMaxIdx = i; }
+            }
+            const peakHoehe = ((maxY - segMin) / span) * 100;
+            const valleyHoehe = ((maxY - segMax) / span) * 100;
+            const pickPeak = (100 - valleyHoehe) <= peakHoehe;
+            bestIdx = pickPeak ? segMinIdx : segMaxIdx;
+            const y = kurve[bestIdx];
+            const hoehe = ((maxY - y) / span) * 100;
+            out.push({
+                x: bestIdx,
+                y,
+                hoehe,
+                kind: hoehe >= 50 ? 'peak' : 'valley'
+            });
+        }
+        return out;
+    }
+
+    function resolveAnchorChord(hoehe, kind, settings, prevSymbol) {
+        const scaleName = settings.scale && SCALE_PATTERNS[settings.scale] ? settings.scale : 'lydian';
+        const scale = SCALE_PATTERNS[scaleName];
+        const range = clamp(Number.isFinite(Number(settings.range)) ? Number(settings.range) : 100, 0, 100);
+        const mutation = clamp(Number.isFinite(Number(settings.mutation)) ? Number(settings.mutation) : 1.0, 0, 3);
+        const rootOffset = Number.isFinite(Number(settings.rootMidiOffset)) ? Number(settings.rootMidiOffset) : 0;
+
+        const h01 = clamp((hoehe / 100) * (range / 100), 0, 1);
+        let degreeIdx = 0;
+        if (mutation > 0.05) {
+            if (mutation <= 1.0) {
+                degreeIdx = Math.min(scale.length - 1, Math.floor(h01 * scale.length * (0.4 + 0.6 * mutation)));
+            } else {
+                degreeIdx = Math.floor(h01 * scale.length * mutation) % scale.length;
+            }
+        }
+
+        const buildSymbolForDegree = degIdx => {
+            const dia3 = scale.length >= 7
+                ? (scale[(degIdx + 2) % scale.length] - scale[degIdx] + 12) % 12
+                : 4;
+            let suffix;
+            if (kind === 'peak') {
+                if (hoehe >= 78 || (mutation >= 1.25 && hoehe >= 55)) {
+                    suffix = 'maj9';
+                } else if (hoehe >= 55) {
+                    suffix = (scaleName === 'pentatonic' || scaleName === 'hirajoshi') ? 'add9' : 'maj7';
+                } else if (hoehe >= 35) {
+                    suffix = 'add9';
+                } else {
+                    suffix = 'sus2';
+                }
+            } else {
+                if (dia3 === 4 && hoehe >= 30 && mutation >= 0.8) {
+                    suffix = '7';
+                } else if (hoehe <= 20 && mutation >= 0.9) {
+                    suffix = 'm9';
+                } else if (hoehe <= 50) {
+                    suffix = 'm7';
+                } else {
+                    suffix = 'm';
+                }
+            }
+            const rootPc = ((rootOffset + scale[degIdx]) % 12 + 12) % 12;
+            const rootLabel = NOTE_NAMES_SHARP[rootPc].replace('♯', '#');
+            return `${rootLabel}${suffix}`;
+        };
+
+        let symbol = buildSymbolForDegree(degreeIdx);
+        if (prevSymbol && symbol === prevSymbol && range >= 20 && mutation >= 0.5 && scale.length > 1) {
+            const nudged = (degreeIdx + (kind === 'peak' ? 1 : scale.length - 1)) % scale.length;
+            symbol = buildSymbolForDegree(nudged);
+        }
+
+        const parsed = parseChordSymbol(symbol) || parseChordSymbol('Cmaj7');
+        return parsed;
+    }
+
+    function applyOctaveShift(voices, oktaven) {
+        const oct = Number.isFinite(Number(oktaven)) ? Number(oktaven) : 4;
+        const shift = Math.round(clamp(oct - 4, -2, 2)) * 12;
+        if (shift === 0) return voices;
+        return voices.map(chordVoices =>
+            chordVoices.map((midi, idx) => {
+                const minM = idx === 4 ? 28 : 44;
+                const maxM = idx === 4 ? 64 : 92;
+                let shifted = midi + shift;
+                while (shifted < minM) shifted += 12;
+                while (shifted > maxM) shifted -= 12;
+                return shifted;
+            })
+        );
+    }
+
+    function interpolateLatLng(extra, xNorm) {
+        if (extra && extra.geoLine && extra.geoLine.start && extra.geoLine.end) {
+            const sLat = Number(extra.geoLine.start.lat);
+            const sLng = Number(extra.geoLine.start.lng);
+            const eLat = Number(extra.geoLine.end.lat);
+            const eLng = Number(extra.geoLine.end.lng);
+            if (Number.isFinite(sLat) && Number.isFinite(sLng) && Number.isFinite(eLat) && Number.isFinite(eLng)) {
+                return {
+                    lat: sLat + (eLat - sLat) * xNorm,
+                    lng: sLng + (eLng - sLng) * xNorm
+                };
+            }
+        }
+        if (extra && Number.isFinite(Number(extra.lat)) && Number.isFinite(Number(extra.lng))) {
+            return { lat: Number(extra.lat), lng: Number(extra.lng) };
+        }
+        return null;
+    }
+
+    /**
+     * Erzeugt aus Panorama-/Reliefdaten und den Synth-Einstellungen (peaks, valleys, spacing, ...)
+     * eine diatonische Akkordprogression inklusive räumlich verorteter Ankerpunkte.
+     */
+    function fromLandscapeData(datenOrCurve, synthSettings, extra) {
+        const s = Object.assign({
+            peaks: 4,
+            valleys: 2,
+            spacing: 35,
+            sensibilitaet: 0,
+            gridLines: 0,
+            scale: 'lydian',
+            oktaven: 4,
+            range: 100,
+            mutation: 1.0
+        }, synthSettings || {});
+        const ex = extra || {};
+        const maxAnchors = Math.max(2, parseInt(ex.maxAnchors, 10) || 12);
+
+        const kurve = extractCurveArray(datenOrCurve);
+        if (kurve.length === 0) {
+            const fallback = buildFromText('Cmaj9 D/C Bm7 Em9');
+            const anchors = fallback.chords.map((chord, idx) => {
+                const xNorm = fallback.chords.length > 1 ? idx / (fallback.chords.length - 1) : 0.5;
+                return {
+                    index: idx,
+                    x: idx,
+                    xNorm,
+                    y: 0,
+                    hoehe: 50,
+                    kind: idx % 2 === 0 ? 'peak' : 'valley',
+                    chord,
+                    label: chord,
+                    latLng: interpolateLatLng(ex, xNorm)
+                };
+            });
+            return {
+                chords: fallback.chords,
+                voices: applyOctaveShift(fallback.voices, s.oktaven),
+                anchors,
+                kurve: [],
+                source: 'landscape'
+            };
+        }
+
+        const nPeaks = Number.isFinite(Number(s.peaks)) ? Math.max(0, parseInt(s.peaks, 10)) : 4;
+        const nValleys = Number.isFinite(Number(s.valleys)) ? Math.max(0, parseInt(s.valleys, 10)) : 2;
+        const spacing = Number.isFinite(Number(s.spacing)) ? Math.max(1, parseInt(s.spacing, 10)) : 35;
+        const sens = Number.isFinite(Number(s.sensibilitaet)) ? Math.max(0, parseInt(s.sensibilitaet, 10)) : 0;
+        const gridLines = Number.isFinite(Number(s.gridLines)) ? Math.max(0, parseInt(s.gridLines, 10)) : 0;
+
+        const pointFinder = (typeof root.findePunkte === 'function') ? root.findePunkte : detectLocalPoints;
+        const rawPeaks = nPeaks > 0 ? pointFinder(kurve, nPeaks, spacing, sens, 'gipfel') : [];
+        const rawValleys = nValleys > 0 ? pointFinder(kurve, nValleys, spacing, sens, 'tal') : [];
+
+        const seenX = new Set();
+        let merged = [];
+        rawPeaks.forEach(p => {
+            const rx = Math.round(p.x);
+            if (!seenX.has(rx)) {
+                seenX.add(rx);
+                merged.push({ x: p.x, y: p.y, hoehe: p.hoehe, kind: 'peak' });
+            }
+        });
+        rawValleys.forEach(v => {
+            const rx = Math.round(v.x);
+            if (!seenX.has(rx)) {
+                seenX.add(rx);
+                merged.push({ x: v.x, y: v.y, hoehe: v.hoehe, kind: 'valley' });
+            }
+        });
+
+        merged.sort((a, b) => a.x - b.x);
+
+        if (merged.length < 2 && gridLines > 0 && typeof root.findeSchnittpunkte === 'function') {
+            const maxY = Math.max(...kurve);
+            const intersections = root.findeSchnittpunkte(kurve, gridLines, maxY > 0 ? maxY : 100);
+            if (Array.isArray(intersections) && intersections.length >= 2) {
+                merged = intersections
+                    .map(pt => ({
+                        x: pt.x,
+                        y: pt.y,
+                        hoehe: pt.hoehe,
+                        kind: pt.hoehe >= 50 ? 'peak' : 'valley'
+                    }))
+                    .sort((a, b) => a.x - b.x);
+            }
+        }
+
+        if (merged.length < 2) {
+            merged = sampleSegmentAnchors(kurve, 4);
+        }
+
+        merged = capAnchorsSpatially(merged, kurve.length, maxAnchors);
+
+        const parsedChords = [];
+        const anchors = [];
+        const spanX = Math.max(1, kurve.length - 1);
+        let prevSymbol = null;
+
+        merged.forEach((pt, idx) => {
+            const parsed = resolveAnchorChord(pt.hoehe, pt.kind, s, prevSymbol);
+            prevSymbol = parsed.symbol;
+            parsedChords.push(parsed);
+
+            const xNorm = kurve.length > 1 ? clamp(pt.x / spanX, 0, 1) : 0.5;
+            anchors.push({
+                index: idx,
+                x: pt.x,
+                xNorm,
+                y: pt.y,
+                hoehe: pt.hoehe,
+                kind: pt.kind,
+                chord: parsed.symbol,
+                label: parsed.symbol,
+                latLng: interpolateLatLng(ex, xNorm)
+            });
+        });
+
+        const voices = applyOctaveShift(voiceProgression(parsedChords), s.oktaven);
+        return {
+            chords: parsedChords.map(c => c.symbol),
+            voices,
+            anchors,
+            kurve,
+            source: 'landscape'
+        };
+    }
+
+    /**
+     * Erzeugt aus Vinyl-Segmenten (mehrere aneinandergehängte Panoramen) eine
+     * geographisch getaggte Prism-Akkordprogression (max. 16 Akkorde).
+     */
+    function fromVinylSegments(vinylSegments, vinylArray, synthSettings) {
+        const s = Object.assign({
+            scale: 'lydian',
+            oktaven: 4,
+            range: 100,
+            mutation: 1.0
+        }, synthSettings || {});
+
+        if (!Array.isArray(vinylSegments) || vinylSegments.length === 0) {
+            return fromLandscapeData(vinylArray, synthSettings, { maxAnchors: 8 });
+        }
+
+        const kurve = extractCurveArray(vinylArray);
+        if (kurve.length === 0) {
+            return fromLandscapeData(vinylArray, synthSettings, { maxAnchors: 8 });
+        }
+
+        const totalLen = kurve.length;
+        const spanX = Math.max(1, totalLen - 1);
+        const globalMinY = Math.min(...kurve);
+        const globalMaxY = Math.max(...kurve);
+        const globalSpan = (globalMaxY - globalMinY) || 1;
+
+        let segList = vinylSegments.slice();
+        if (segList.length > 16) {
+            const sampled = [];
+            for (let i = 0; i < 16; i++) {
+                const idx = Math.floor((i * segList.length) / 16);
+                sampled.push(segList[idx]);
+            }
+            segList = sampled;
+        }
+
+        const pointsPerSeg = segList.length <= 8 ? 2 : 1;
+        const rawAnchors = [];
+
+        for (let sIdx = 0; sIdx < segList.length; sIdx++) {
+            const seg = segList[sIdx] || {};
+            const startIdx = clamp(Math.floor(Number(seg.startIdx) || 0), 0, totalLen - 1);
+            const endIdx = clamp(Math.ceil(Number(seg.endIdx) || totalLen), startIdx + 1, totalLen);
+            const segSlice = kurve.slice(startIdx, endIdx);
+            if (segSlice.length === 0) continue;
+
+            let minLocal = Infinity;
+            let maxLocal = -Infinity;
+            let minLocalIdx = 0;
+            let maxLocalIdx = 0;
+            for (let i = 0; i < segSlice.length; i++) {
+                if (segSlice[i] < minLocal) { minLocal = segSlice[i]; minLocalIdx = i; }
+                if (segSlice[i] > maxLocal) { maxLocal = segSlice[i]; maxLocalIdx = i; }
+            }
+
+            const chosen = [];
+            const peakGlobalX = startIdx + minLocalIdx;
+            const valleyGlobalX = startIdx + maxLocalIdx;
+            const peakHoehe = ((globalMaxY - minLocal) / globalSpan) * 100;
+            const valleyHoehe = ((globalMaxY - maxLocal) / globalSpan) * 100;
+
+            if (pointsPerSeg === 2 && segSlice.length >= 4 && peakGlobalX !== valleyGlobalX) {
+                chosen.push({ x: peakGlobalX, y: minLocal, hoehe: peakHoehe, kind: 'peak' });
+                chosen.push({ x: valleyGlobalX, y: maxLocal, hoehe: valleyHoehe, kind: 'valley' });
+                chosen.sort((a, b) => a.x - b.x);
+            } else {
+                const usePeak = peakHoehe >= (100 - valleyHoehe);
+                if (usePeak) {
+                    chosen.push({ x: peakGlobalX, y: minLocal, hoehe: peakHoehe, kind: 'peak' });
+                } else {
+                    chosen.push({ x: valleyGlobalX, y: maxLocal, hoehe: valleyHoehe, kind: 'valley' });
+                }
+            }
+
+            const lat = Number(seg.lat);
+            const lng = Number(seg.lng);
+            const latLng = (Number.isFinite(lat) && Number.isFinite(lng)) ? { lat, lng } : null;
+            const rawTitle = String(seg.titel || seg.panoId || `Pano ${sIdx + 1}`).trim();
+            const shortTitle = rawTitle.length > 14 ? rawTitle.slice(0, 13) + '…' : rawTitle;
+            const startNorm = totalLen > 1 ? startIdx / spanX : 0;
+            const endNorm = totalLen > 1 ? (endIdx - 1) / spanX : 1;
+
+            for (const pt of chosen) {
+                if (rawAnchors.length >= 16) break;
+                rawAnchors.push({
+                    panoId: seg.panoId || null,
+                    titel: rawTitle,
+                    shortTitle,
+                    latLng,
+                    startNorm,
+                    endNorm,
+                    x: pt.x,
+                    xNorm: totalLen > 1 ? clamp(pt.x / spanX, 0, 1) : 0.5,
+                    y: pt.y,
+                    hoehe: pt.hoehe,
+                    kind: pt.kind
+                });
+            }
+            if (rawAnchors.length >= 16) break;
+        }
+
+        if (rawAnchors.length === 0) {
+            return fromLandscapeData(kurve, synthSettings, { maxAnchors: 8 });
+        }
+
+        const parsedChords = [];
+        const anchors = [];
+        let prevSymbol = null;
+
+        rawAnchors.forEach((item, idx) => {
+            const parsed = resolveAnchorChord(item.hoehe, item.kind, s, prevSymbol);
+            prevSymbol = parsed.symbol;
+            parsedChords.push(parsed);
+            anchors.push({
+                index: idx,
+                panoId: item.panoId,
+                titel: item.titel,
+                latLng: item.latLng,
+                startNorm: item.startNorm,
+                endNorm: item.endNorm,
+                x: item.x,
+                xNorm: item.xNorm,
+                y: item.y,
+                hoehe: item.hoehe,
+                kind: item.kind,
+                chord: parsed.symbol,
+                label: `${item.shortTitle} · ${parsed.symbol}`
+            });
+        });
+
+        const voices = applyOctaveShift(voiceProgression(parsedChords), s.oktaven);
+        return {
+            chords: parsedChords.map(c => c.symbol),
+            voices,
+            anchors,
+            kurve,
+            source: 'vinyl'
+        };
+    }
+
     function buildFromText(inputText) {
         const { chords, invalid } = parseProgression(inputText);
         if (chords.length === 0) {
@@ -431,6 +956,9 @@
         voiceProgression,
         buildFromText,
         fromPanoramaCurve,
+        extractCurveArray,
+        fromLandscapeData,
+        fromVinylSegments,
         getPreset,
         sampleVoiceMidi
     };

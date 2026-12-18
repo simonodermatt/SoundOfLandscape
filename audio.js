@@ -254,6 +254,14 @@ window.stopAllAudio = function() {
         try { window.ChimeraJodelBridge.stop(); } catch (e) {}
     }
 
+    if (window.PrismAppBridge && typeof window.PrismAppBridge.onStopAll === 'function') {
+        if (!window.PrismAppBridge._prismStarting) {
+            try { window.PrismAppBridge.onStopAll(); } catch (e) {}
+        }
+    } else if (window.PrismSynthEngine && typeof window.PrismSynthEngine.stop === 'function') {
+        try { window.PrismSynthEngine.stop(); } catch (e) {}
+    }
+
     if (typeof window.stopAllAnatomyViews === 'function') {
         try { window.stopAllAnatomyViews(); } catch (e) {}
     }
@@ -639,6 +647,11 @@ window.playVinylAudio = async function(vinylArray) {
         return (totalRotations / currentRpm) * 60;
     };
 
+    if (synthSettings.wave && synthSettings.wave.startsWith('prism_') && window.PrismAppBridge && typeof window.PrismAppBridge.playVinylPrism === 'function') {
+        await window.PrismAppBridge.playVinylPrism(vinylArray, synthSettings);
+        return;
+    }
+
     if (synthSettings.wave === 'warm_paper' && window.WarmSynthEngine && typeof window.WarmSynthEngine.playVinyl === 'function') {
         window.vinylAudioState = {
             isWarmPaper: true,
@@ -926,7 +939,9 @@ window.scheduleVinylAudioEvents = function(rpm, scheduleFromTime) {
 
 window.updateVinylAudioSpeed = function(newRPM) {
     if (!window.vinylAudioState) return;
-    if (window.vinylAudioState.isWarmPaper && window.WarmSynthEngine && typeof window.WarmSynthEngine.updateVinylSpeed === 'function') {
+    if (window.vinylAudioState.isPrism && window.PrismAppBridge && typeof window.PrismAppBridge.updateVinylSpeed === 'function') {
+        window.PrismAppBridge.updateVinylSpeed(newRPM);
+    } else if (window.vinylAudioState.isWarmPaper && window.WarmSynthEngine && typeof window.WarmSynthEngine.updateVinylSpeed === 'function') {
         window.WarmSynthEngine.updateVinylSpeed(newRPM);
     } else if (window.vinylAudioState.isJodel && window.vinylJodelSequence && window.ChimeraJodelBridge) {
         clearTimeout(window._vinylJodelSpeedTimer);

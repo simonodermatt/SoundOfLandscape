@@ -103,6 +103,9 @@ window.switchAppTab = function(tabName) {
     if (target === 'profiles' && typeof window.renderProfilesRack === 'function') {
         window.renderProfilesRack();
     }
+    if (window.PrismAppBridge && typeof window.PrismAppBridge.onTabSwitch === 'function') {
+        window.PrismAppBridge.onTabSwitch(target);
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
 };
 
@@ -258,6 +261,10 @@ window.changeLanguage = function(lang) {
     const synthHost = document.getElementById('pano-synth-host');
     if (synthHost && window.currentOpenPano) {
         const openId = window.currentOpenPano.id;
+        const wasPrismOpen = Boolean(window.PrismAppBridge && typeof window.PrismAppBridge.isPanoOpen === 'function' && window.PrismAppBridge.isPanoOpen(openId));
+        if (window.PrismAppBridge && typeof window.PrismAppBridge.onBeforePanoRerender === 'function') {
+            window.PrismAppBridge.onBeforePanoRerender(openId);
+        }
         if (window.panoAnatomyControllers && window.panoAnatomyControllers[openId]) {
             try { window.panoAnatomyControllers[openId].destroy(); } catch (_) {}
             delete window.panoAnatomyControllers[openId];
@@ -266,6 +273,9 @@ window.changeLanguage = function(lang) {
         setTimeout(() => {
             synthHost.querySelectorAll('.te-fader').forEach(input => { input.dispatchEvent(new Event('input')); });
             window.drawLines(openId);
+            if (wasPrismOpen && window.PrismAppBridge && typeof window.PrismAppBridge.togglePanoPrism === 'function') {
+                window.PrismAppBridge.togglePanoPrism(openId, true);
+            }
             window.loadPresets(openId);
         }, 50);
     }
@@ -585,6 +595,10 @@ window.drawLines = function(panoId) {
             });
         }
     }
+
+    if (window.PrismAppBridge && typeof window.PrismAppBridge.onDrawLines === 'function') {
+        window.PrismAppBridge.onDrawLines(panoId);
+    }
 };
 
 window.invalidatePanoJodelSequence = function(panoId) {
@@ -613,6 +627,7 @@ window.buildKnob = function(panoId, key, label, min, max, step, isInt, displayMu
     let val = (window.activeSynth && window.activeSynth[panoId] && window.activeSynth[panoId][key]) !== undefined ? window.activeSynth[panoId][key] : min;
     let displayVal = key === 'mutation' ? parseFloat(val).toFixed(1) : (displayMult ? Math.round(val * displayMult) : val);
     let triggerDraw = ['peaks', 'valleys', 'spacing', 'sensibilitaet', 'gridLines'].includes(key) ? `window.drawLines('${panoId}');` : '';
+    let triggerPrism = ['oktaven', 'range', 'mutation'].includes(key) ? `if (window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${panoId}');` : '';
 
     let jsAction = `
         window.activeSynth['${panoId}'].${key} = ${isInt ? 'parseInt' : 'parseFloat'}(this.value);
@@ -621,6 +636,7 @@ window.buildKnob = function(panoId, key, label, min, max, step, isInt, displayMu
         let tooltip = document.getElementById('tt_val_${key}_${panoId}'); if(tooltip) { tooltip.innerText = dVal; }
         if (window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${panoId}');
         ${triggerDraw}
+        ${triggerPrism}
     `.replace(/\n/g, '').replace(/\s+/g, ' ');
     
     let icon = synthIcons[key] || '';
@@ -639,6 +655,9 @@ window.buildKnob = function(panoId, key, label, min, max, step, isInt, displayMu
 
 window.openPanoModal = async function(pano) {
     if (!pano) return;
+    if (window.PrismAppBridge && typeof window.PrismAppBridge.onClosePano === 'function') {
+        try { window.PrismAppBridge.onClosePano(); } catch (_) {}
+    }
     window.currentOpenPano = pano;
     window.selectedProfilePanoId = pano.id;
 
@@ -724,6 +743,9 @@ window.closePanoModal = function() {
     }
     if (typeof window.stopAllAnatomyViews === 'function') {
         window.stopAllAnatomyViews();
+    }
+    if (window.PrismAppBridge && typeof window.PrismAppBridge.onClosePano === 'function') {
+        try { window.PrismAppBridge.onClosePano(); } catch (e) {}
     }
     window.currentOpenPano = null;
     const host = document.getElementById('pano-synth-host');
@@ -1095,6 +1117,7 @@ window.getPopupHTML = function(pano) {
             <div id="bild-container-${pano.id}" class="bild-container" style="${isRelief ? 'cursor:default;' : ''}" ${containerOnClick}>
                 ${containerMediaHTML}
                 <canvas id="canvas_${pano.id}" class="punktOverlay"></canvas>
+                <canvas id="prism-image-overlay-${pano.id}" class="punktOverlay" style="z-index:3;"></canvas>
                 <canvas id="anatomy-canvas-${pano.id}" class="anatomyOverlay" style="display:none; position:absolute; inset:0; width:100%; height:100%; z-index:4; background:#09090b; pointer-events:none;"></canvas>
             </div>
 
@@ -1106,7 +1129,10 @@ window.getPopupHTML = function(pano) {
                     </label>
                     <span class="te-switch-label" id="lbl-view-toggle-${pano.id}">${t.raster_view || 'Raster'}</span>
                 </div>`}
-                <button type="button" class="icon-btn" id="btn-vox-toggle-${pano.id}" onclick="event.stopPropagation(); window.togglePanoAnatomyView('${pano.id}')" title="Chimera Vocal Tract" style="font-size:10px; padding:2px 8px; height:auto; width:auto;">[ VOX ]</button>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <button type="button" class="icon-btn" id="btn-vox-toggle-${pano.id}" onclick="event.stopPropagation(); window.togglePanoAnatomyView('${pano.id}')" title="Chimera Vocal Tract" style="font-size:10px; padding:2px 8px; height:auto; width:auto;">[ VOX ]</button>
+                    <button type="button" class="icon-btn" id="btn-prism-toggle-${pano.id}" onclick="event.stopPropagation(); if(window.PrismAppBridge) window.PrismAppBridge.togglePanoPrism('${pano.id}');" title="Prism Harmony Studio" style="font-size:10px; padding:2px 8px; height:auto; width:auto;">[ PRISM ]</button>
+                </div>
             </div>
 
 
@@ -1134,7 +1160,7 @@ window.getPopupHTML = function(pano) {
                 <div class="synth-layout-right">
                     <div class="dropdown-box">
 
-                        <select id="sel_mode_${pano.id}" aria-label="Modus" onchange="window.activeSynth['${pano.id}'].mode = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
+                        <select id="sel_mode_${pano.id}" aria-label="Modus" onchange="window.activeSynth['${pano.id}'].mode = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}'); if(window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${pano.id}');">
                             <option value="chord" ${s.mode === 'chord' ? 'selected' : ''}>${t.mod_gleich || "Akkord"}</option>
                             <option value="lr" ${s.mode === 'lr' ? 'selected' : ''}>${t.mod_lr || "L -> R"}</option>
                             <option value="rl" ${s.mode === 'rl' ? 'selected' : ''}>${t.mod_rl || "R -> L"}</option>
@@ -1142,7 +1168,7 @@ window.getPopupHTML = function(pano) {
                     </div>
                     <div class="dropdown-box">
 
-                        <select id="sel_scale_${pano.id}" aria-label="Tonleiter" onchange="window.activeSynth['${pano.id}'].scale = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
+                        <select id="sel_scale_${pano.id}" aria-label="Tonleiter" onchange="window.activeSynth['${pano.id}'].scale = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}'); if(window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${pano.id}');">
                             <option value="major" ${s.scale === 'major' ? 'selected' : ''}>${t.scale_major || "Dur"}</option>
                             <option value="minor" ${s.scale === 'minor' ? 'selected' : ''}>${t.scale_minor || "Moll"}</option>
                             <option value="lydian" ${s.scale === 'lydian' ? 'selected' : ''}>${t.scale_lydian || "Lydisch"}</option>
@@ -1153,7 +1179,7 @@ window.getPopupHTML = function(pano) {
                     </div>
                     <div class="dropdown-box">
 
-                        <select id="sel_wave_${pano.id}" aria-label="Wellenform" onchange="window.activeSynth['${pano.id}'].wave = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
+                        <select id="sel_wave_${pano.id}" aria-label="Wellenform" onchange="window.activeSynth['${pano.id}'].wave = this.value; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}'); if(window.PrismAppBridge) window.PrismAppBridge.onSynthParamChange('${pano.id}');">
                             <option value="sine" ${s.wave === 'sine' ? 'selected' : ''}>${t.wave_sine || "Sinus"}</option>
                             <option value="triangle" ${s.wave === 'triangle' ? 'selected' : ''}>${t.wave_triangle || "Dreieck"}</option>
                             <option value="sawtooth" ${s.wave === 'sawtooth' ? 'selected' : ''}>${t.wave_sawtooth || "Sägezahn"}</option>
@@ -1177,6 +1203,8 @@ window.getPopupHTML = function(pano) {
                 <button type="button" class="icon-btn" title="${escapeUiHtml(t.hint_load_sel || 'Load Preset')}" onclick="window.loadSelectedPreset('${pano.id}')">⇪</button>
                 <button type="button" class="icon-btn" id="save-btn-${pano.id}" title="${escapeUiHtml(t.hint_save || 'Save')}" onclick="window.savePreset('${pano.id}')">⚑</button>
             </div>
+
+            <div id="prism-pano-panel-${pano.id}" style="display:none; margin-top:8px;"></div>
 
             <div class="chimera-voice-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
                 <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
@@ -1202,6 +1230,7 @@ window.getPopupHTML = function(pano) {
 
 // --- VINYL MODUS ---
 window.vinylArray = [];
+window.vinylSegments = [];
 window.isVinylGenerating = false;
 window.vinylRotationInterval = null;
 window.vinylRotationAngle = 0;
@@ -1266,6 +1295,7 @@ window.generateVinyl = async function() {
     if (window.isVinylGenerating) return;
     window.isVinylGenerating = true;
     window.vinylArray = [];
+    window.vinylSegments = [];
     window.vinylProgress = 0;
 
     let btnGen = document.getElementById('btn-vinyl-generate');
@@ -1308,7 +1338,18 @@ window.generateVinyl = async function() {
         if (window.panoDataCache[pano.id] && window.panoDataCache[pano.id].kurve_y) {
             // Append data
             // Use concat or loop to avoid RangeError: Maximum call stack size exceeded with spread operator
-            window.vinylArray = window.vinylArray.concat(window.panoDataCache[pano.id].kurve_y);
+            const segKurve = window.panoDataCache[pano.id].kurve_y;
+            const startIdx = window.vinylArray.length;
+            window.vinylArray = window.vinylArray.concat(segKurve);
+            const endIdx = window.vinylArray.length;
+            window.vinylSegments.push({
+                panoId: pano.id,
+                titel: pano.titel || pano.title || (`Panorama ${pano.id}`),
+                lat: pano.lat,
+                lng: pano.lng,
+                startIdx,
+                endIdx
+            });
         }
     }
 
@@ -1324,6 +1365,9 @@ window.generateVinyl = async function() {
     window.vinylJodelSequence = null; // Reset Jodel sequence on new generation
     if (typeof window.invalidateVinylJodelSequence === 'function') window.invalidateVinylJodelSequence();
     window.drawVinylCanvas();
+    if (window.PrismAppBridge && typeof window.PrismAppBridge.onVinylGenerated === 'function') {
+        window.PrismAppBridge.onVinylGenerated();
+    }
 };
 
 window.renderPanoHqCache = async function(panoId) {
@@ -1686,7 +1730,11 @@ window.startVinylDotAnimation = function() {
         lastTime = time;
 
         if (window.vinylIsPlaying) {
-            window.vinylProgress += delta / duration;
+            if (window.vinylAudioState && window.vinylAudioState.isPrism && window.PrismSynthEngine) {
+                window.vinylProgress = window.PrismSynthEngine.getProgress().progress;
+            } else {
+                window.vinylProgress += delta / duration;
+            }
         }
 
         let progress = Math.min(window.vinylProgress, 1.0);

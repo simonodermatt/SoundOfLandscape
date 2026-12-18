@@ -8,7 +8,7 @@
  *  - sol-tiles-v1   : OpenStreetMap Kartenausschnitte (mit Offline-Grid-Placeholder)
  */
 
-const SHELL_CACHE = 'sol-shell-v3';
+const SHELL_CACHE = 'sol-shell-v4';
 const RUNTIME_CACHE = 'sol-runtime-v1';
 const DATA_CACHE = 'sol-data-v1';
 const TILES_CACHE = 'sol-tiles-v1';
@@ -32,6 +32,10 @@ const SHELL_ASSETS = [
     './audio.js?v=13',
     './relief.js?v=2',
     './midi.js?v=2',
+    './prismChordEngine.js?v=1',
+    './prismSynthEngine.js?v=1',
+    './prismVisualiser.js?v=1',
+    './prismAppBridge.js?v=1',
     './ui.js?v=24',
     './pwa.js?v=3',
     './yodel-engine.js',

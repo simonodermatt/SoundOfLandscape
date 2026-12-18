@@ -34,6 +34,10 @@
         sound: 'orchestra',
         volume: 0.75,
         midiEnabled: false,
+        loop: true,
+        onComplete: null,
+        onChordChange: null,
+        lastReportedChordIdx: -1,
         playing: false,
         pausedPosition: 0,
         startCtxTime: 0,
@@ -42,6 +46,10 @@
         schedulerTimer: null,
         activeNotes: new Set()
     };
+
+    function peekAudioContext() {
+        return (busNodes && busNodes.ctx) || localCtx || root.audioCtx || null;
+    }
 
     function getAudioContext() {
         if (typeof root.getAudioCtx === 'function') {
@@ -323,6 +331,7 @@
             oscs,
             nodes,
             voiceEnv,
+            startTime,
             cleaned: false,
             timer: null
         };
@@ -392,6 +401,39 @@
         });
     }
 
+    function cancelFutureScheduledNotes(ctx) {
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        Array.from(state.activeNotes).forEach(rec => {
+            if (rec.startTime > now + 0.005) {
+                try {
+                    if (rec.timer) {
+                        clearTimeout(rec.timer);
+                        rec.timer = null;
+                    }
+                    rec.oscs.forEach(osc => {
+                        try { osc.stop(now + 0.001); } catch (_) {}
+                    });
+                    rec.nodes.forEach(n => {
+                        try { n.disconnect(); } catch (_) {}
+                    });
+                } catch (_) {}
+                rec.cleaned = true;
+                state.activeNotes.delete(rec);
+            }
+        });
+    }
+
+    function notifyChordChange(chordIdx) {
+        if (chordIdx === state.lastReportedChordIdx) return;
+        state.lastReportedChordIdx = chordIdx;
+        if (typeof state.onChordChange === 'function') {
+            try {
+                state.onChordChange(chordIdx, state.chords[chordIdx]);
+            } catch (_) {}
+        }
+    }
+
     function runScheduler() {
         if (!state.playing || !state.voices.length) return;
         const ctx = getAudioContext();
@@ -400,10 +442,24 @@
         const lookaheadSec = 0.18;
 
         while (state.nextStepCtxTime < ctx.currentTime + lookaheadSec) {
+            if (!state.loop && state.nextStepIndex >= state.voices.length) {
+                break;
+            }
             const chordIdx = state.nextStepIndex % state.voices.length;
             scheduleChordAt(ctx, buses, chordIdx, state.nextStepCtxTime, secPerChord);
             state.nextStepIndex += 1;
             state.nextStepCtxTime += secPerChord;
+        }
+
+        const pos = getPosition();
+        notifyChordChange(pos.chordIndex);
+
+        if (!state.loop && state.nextStepIndex >= state.voices.length && ctx.currentTime >= state.nextStepCtxTime) {
+            const onDone = state.onComplete;
+            stop();
+            if (typeof onDone === 'function') {
+                try { onDone(); } catch (_) {}
+            }
         }
     }
 
@@ -428,15 +484,20 @@
 
         const totalDur = getTotalDuration();
         const secPerChord = getSecondsPerChord();
-        const offset = Number.isFinite(fromSec)
-            ? ((fromSec % totalDur) + totalDur) % totalDur
-            : ((state.pausedPosition % totalDur) + totalDur) % totalDur;
+        const rawOffset = Number.isFinite(fromSec) ? fromSec : state.pausedPosition;
+        const offset = state.loop
+            ? ((rawOffset % totalDur) + totalDur) % totalDur
+            : Math.max(0, Math.min(Math.max(0, totalDur - 0.05), rawOffset));
 
         const now = ctx.currentTime + 0.03;
         state.playing = true;
         state.startCtxTime = now - offset;
+        state.lastReportedChordIdx = -1;
 
-        const currentChordIdx = Math.floor(offset / secPerChord) % state.voices.length;
+        const currentChordIdx = Math.min(
+            state.voices.length - 1,
+            Math.max(0, Math.floor(offset / secPerChord))
+        );
         const elapsedInChord = offset % secPerChord;
         const remainingInChord = Math.max(0.08, secPerChord - elapsedInChord);
 
@@ -444,6 +505,7 @@
         scheduleChordAt(ctx, buses, currentChordIdx, now, remainingInChord);
         state.nextStepIndex = currentChordIdx + 1;
         state.nextStepCtxTime = now + remainingInChord;
+        notifyChordChange(currentChordIdx);
 
         state.schedulerTimer = setInterval(runScheduler, 25);
     }
@@ -454,20 +516,23 @@
         state.pausedPosition = pos.currentTime;
         state.playing = false;
         stopScheduler();
-        fadeOutActiveNotes(localCtx || (typeof root.getAudioCtx === 'function' ? root.getAudioCtx() : null));
+        fadeOutActiveNotes(peekAudioContext());
     }
 
     function stop() {
         state.playing = false;
         state.pausedPosition = 0;
+        state.lastReportedChordIdx = -1;
         stopScheduler();
-        const ctx = localCtx || (root.audioCtx ? root.audioCtx : null);
-        fadeOutActiveNotes(ctx);
+        fadeOutActiveNotes(peekAudioContext());
     }
 
     function seek(timeSec) {
         const total = getTotalDuration();
-        const clamped = ((Number(timeSec) || 0) % total + total) % total;
+        const raw = Number(timeSec) || 0;
+        const clamped = state.loop
+            ? (((raw % total) + total) % total)
+            : Math.max(0, Math.min(Math.max(0, total - 0.02), raw));
         state.pausedPosition = clamped;
         if (state.playing) {
             void play(clamped);
@@ -479,6 +544,7 @@
         if (Array.isArray(voices) && voices.length > 0) {
             state.chords = Array.isArray(chords) ? chords.slice() : voices.map((_, i) => `Seg ${i + 1}`);
             state.voices = voices.map(v => v.slice());
+            state.lastReportedChordIdx = -1;
             if (state.playing) {
                 void play(0);
             } else {
@@ -495,11 +561,33 @@
         if (Number.isFinite(bpm)) state.bpm = Math.max(30, Math.min(220, bpm));
         if (Number.isFinite(beatsPerChord)) state.beatsPerChord = Math.max(1, Math.min(16, beatsPerChord));
 
-        const newTime = ratio * getTotalDuration();
-        state.pausedPosition = newTime;
-        if (state.playing) {
-            void play(newTime);
+        const newSecPerChord = getSecondsPerChord();
+        const newTotal = getTotalDuration();
+        const newTime = ratio * newTotal;
+
+        if (!state.playing) {
+            state.pausedPosition = newTime;
+            return;
         }
+
+        const ctx = peekAudioContext();
+        if (!ctx) {
+            state.pausedPosition = newTime;
+            return;
+        }
+
+        const now = ctx.currentTime;
+        cancelFutureScheduledNotes(ctx);
+        state.startCtxTime = now - newTime;
+        const currentChordIdx = Math.min(
+            Math.max(0, state.voices.length - 1),
+            Math.floor(newTime / newSecPerChord)
+        );
+        const elapsedInChord = newTime % newSecPerChord;
+        const remainingInChord = Math.max(0.05, newSecPerChord - elapsedInChord);
+        state.nextStepIndex = currentChordIdx + 1;
+        state.nextStepCtxTime = now + remainingInChord;
+        state.pausedPosition = newTime;
     }
 
     function setSound(soundId) {
@@ -525,16 +613,42 @@
         state.midiEnabled = !!enabled;
     }
 
+    function setLoop(bool) {
+        state.loop = !!bool;
+        return state.loop;
+    }
+
+    function setCallbacks(callbacks) {
+        if (!callbacks || typeof callbacks !== 'object') return;
+        if ('onComplete' in callbacks) {
+            state.onComplete = typeof callbacks.onComplete === 'function' ? callbacks.onComplete : null;
+        }
+        if ('onChordChange' in callbacks) {
+            state.onChordChange = typeof callbacks.onChordChange === 'function' ? callbacks.onChordChange : null;
+        }
+    }
+
+    function setPlaybackProgress(progress01) {
+        const p = Math.max(0, Math.min(1, Number(progress01) || 0));
+        const total = getTotalDuration();
+        const target = p >= 1 ? Math.max(0, total - 0.02) : p * total;
+        return seek(target);
+    }
+
     function getPosition() {
         const totalDuration = getTotalDuration();
         const secPerChord = getSecondsPerChord();
         let currentTime = state.pausedPosition;
 
         if (state.playing) {
-            const ctx = localCtx || (root.audioCtx ? root.audioCtx : null);
+            const ctx = peekAudioContext();
             if (ctx) {
                 const raw = Math.max(0, ctx.currentTime - state.startCtxTime);
-                currentTime = totalDuration > 0 ? (raw % totalDuration) : 0;
+                if (state.loop) {
+                    currentTime = totalDuration > 0 ? (raw % totalDuration) : 0;
+                } else {
+                    currentTime = totalDuration > 0 ? Math.min(totalDuration, raw) : 0;
+                }
             }
         }
 
@@ -550,7 +664,22 @@
             playing: state.playing,
             bpm: state.bpm,
             beatsPerChord: state.beatsPerChord,
-            sound: state.sound
+            sound: state.sound,
+            loop: state.loop
+        };
+    }
+
+    function getProgress() {
+        const pos = getPosition();
+        const progress = pos.totalDuration > 0
+            ? Math.max(0, Math.min(1, pos.currentTime / pos.totalDuration))
+            : 0;
+        return {
+            progress,
+            currentTime: pos.currentTime,
+            totalDuration: pos.totalDuration,
+            chordIndex: pos.chordIndex,
+            playing: pos.playing
         };
     }
 
@@ -625,7 +754,11 @@
         setSound,
         setVolume,
         setMidiEnabled,
+        setLoop,
+        setCallbacks,
+        setPlaybackProgress,
         getPosition,
+        getProgress,
         exportMidiBytes
     };
 })(window);

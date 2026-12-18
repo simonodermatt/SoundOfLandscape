@@ -72,6 +72,7 @@
             voices: [[71, 67, 62, 59, 43], [71, 66, 63, 59, 47], [72, 67, 64, 60, 48], [72, 67, 63, 60, 48]],
             theme: THEMES.crimson,
             panoramaCurve: null,
+            anchors: null,
             getPlaybackState: opts.getPlaybackState || (() => ({ currentTime: 0, totalDuration: 10.67, secondsPerChord: 2.67, playing: false })),
             onSeek: opts.onSeek || null,
             onFrame: opts.onFrame || null
@@ -79,25 +80,36 @@
 
         let rafId = 0;
         let lastFrameTs = 0;
+        let wasConnected = Boolean(canvas.isConnected);
         const reducedMotion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         function setTheme(themeId) {
             state.theme = THEMES[themeId] || THEMES.crimson;
         }
 
-        function setData(chords, voices, panoramaCurve) {
+        function setData(chords, voices, panoramaCurve, anchors) {
             if (Array.isArray(chords)) state.chords = chords.slice();
             if (Array.isArray(voices) && voices.length > 0) state.voices = voices.map(v => v.slice());
             state.panoramaCurve = Array.isArray(panoramaCurve) && panoramaCurve.length > 2 ? panoramaCurve : null;
+            state.anchors = Array.isArray(anchors) && anchors.length > 0 ? anchors.slice() : null;
         }
 
-        function drawPanoramaBackdrop(w, h) {
+        function drawPanoramaBackdrop(w, h, pb, ts) {
             const curve = state.panoramaCurve;
             if (!curve || curve.length < 3) return;
-            const ys = curve.map(pt => (typeof pt === 'number' ? pt : Number((pt && pt.y) || 0)));
+            const ys = curve.map(pt => {
+                if (typeof pt === 'number') return pt;
+                if (pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) return Number(pt.y);
+                return Number((pt && pt.rawY) || 0);
+            });
             const minY = Math.min(...ys);
             const maxY = Math.max(...ys);
             const span = (maxY - minY) || 1;
+            const silhouetteYAtNorm = normX => {
+                const idx = Math.max(0, Math.min(ys.length - 1, Math.round(normX * (ys.length - 1))));
+                const norm = (maxY - ys[idx]) / span;
+                return h - 18 - norm * (h * 0.28);
+            };
 
             ctx.save();
             ctx.beginPath();
@@ -113,10 +125,69 @@
             ctx.fillStyle = state.theme.foreground;
             ctx.globalAlpha = 0.06;
             ctx.fill();
+
+            if (Array.isArray(state.anchors) && state.anchors.length > 0) {
+                const activeIdx = pb && Number.isFinite(pb.chordIndex) ? pb.chordIndex : -1;
+                const pulse = reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin((ts || 0) / 180));
+
+                for (let i = 0; i < state.anchors.length; i++) {
+                    const anchor = state.anchors[i];
+                    if (!anchor) continue;
+                    const xNorm = Number.isFinite(anchor.xNorm)
+                        ? Math.max(0, Math.min(1, anchor.xNorm))
+                        : (state.anchors.length > 1 ? i / (state.anchors.length - 1) : 0.5);
+                    const ax = xNorm * w;
+                    const ay = silhouetteYAtNorm(xNorm);
+                    const color = anchor.kind === 'peak' ? '#FFD700' : '#00BFFF';
+                    const isActive = i === activeIdx;
+
+                    // Dezente vertikale Segment-Markierung
+                    ctx.save();
+                    ctx.strokeStyle = state.theme.foreground;
+                    ctx.globalAlpha = isActive ? 0.28 : 0.12;
+                    ctx.lineWidth = isActive ? 1.5 : 1;
+                    ctx.setLineDash([3, 4]);
+                    ctx.beginPath();
+                    ctx.moveTo(ax, ay);
+                    ctx.lineTo(ax, h - 18);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    if (isActive) {
+                        ctx.save();
+                        ctx.strokeStyle = color;
+                        ctx.lineWidth = 2;
+                        ctx.shadowColor = color;
+                        ctx.shadowBlur = 12;
+                        ctx.globalAlpha = 0.55 + pulse * 0.35;
+                        ctx.beginPath();
+                        ctx.arc(ax, ay, 7 + pulse * 4, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+
+                    ctx.save();
+                    ctx.fillStyle = color;
+                    ctx.shadowColor = color;
+                    ctx.shadowBlur = isActive ? 14 : 6;
+                    ctx.globalAlpha = isActive ? 1 : 0.85;
+                    ctx.beginPath();
+                    ctx.arc(ax, ay, isActive ? 4.5 : 3.2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
             ctx.restore();
         }
 
         function render(ts) {
+            if (canvas.isConnected) {
+                wasConnected = true;
+            } else if (wasConnected) {
+                rafId = 0;
+                canvas.removeEventListener('pointerdown', handlePointerDown);
+                return;
+            }
             rafId = root.requestAnimationFrame(render);
             const minInterval = reducedMotion ? 100 : 22;
             if (ts - lastFrameTs < minInterval) return;
@@ -159,7 +230,7 @@
             ctx.fillRect(0, 0, w, h);
 
             // Optionale Berg-Silhouette bei Panorama-Daten
-            drawPanoramaBackdrop(w, h);
+            drawPanoramaBackdrop(w, h, pb, ts);
 
             // 2. Horizontale Oktav-Linien
             ctx.font = '11px ui-sans-serif, system-ui, -apple-system, sans-serif';
@@ -179,13 +250,19 @@
             ctx.globalAlpha = 0.35;
             const startBar = Math.floor((z - playheadX / pxPerSec) / secPerChord);
             const endBar = Math.ceil((z + (w - playheadX) / pxPerSec) / secPerChord);
+            const maxLabelChars = Math.max(8, Math.floor((secPerChord * pxPerSec - 14) / 6.5));
             for (let b = startBar; b <= endBar; b++) {
                 const barX = playheadX + (b * secPerChord - z) * pxPerSec;
                 ctx.beginPath();
                 ctx.moveTo(barX, 118);
                 ctx.lineTo(barX, h - 24);
                 ctx.stroke();
-                const label = state.chords[((b % chordCount) + chordCount) % chordCount] || '';
+                const chordIdx = ((b % chordCount) + chordCount) % chordCount;
+                const anchor = state.anchors && state.anchors[chordIdx];
+                let label = (anchor && anchor.label) ? String(anchor.label) : (state.chords[chordIdx] || '');
+                if (label.length > maxLabelChars) {
+                    label = label.slice(0, maxLabelChars - 1) + '…';
+                }
                 ctx.fillText(label, barX + 7, 110);
             }
 
