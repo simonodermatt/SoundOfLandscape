@@ -140,7 +140,7 @@
     </script>
 
     <!-- Custom Hardware Stylesheet -->
-    <link rel="stylesheet" href="style.css?v=21" />
+    <link rel="stylesheet" href="style.css?v=22" />
 </head>
 <body class="bg-surface font-body-mono text-on-surface antialiased selection:bg-primary-container selection:text-cavity-black">
 
@@ -167,7 +167,7 @@
             <div class="flex items-center gap-3 shrink-0">
                 <span id="telemetry-dataset" class="text-primary-container font-bold">-- STANDORTE</span>
                 <span id="telemetry-engine" class="hidden sm:inline text-secondary">ENGINE: CHIMERA</span>
-                <span id="telemetry-midi" class="text-text-dim">MIDI: OFF</span>
+                <span id="telemetry-midi" class="hidden sm:inline text-text-dim">MIDI: OFF</span>
             </div>
         </div>
 
@@ -179,8 +179,8 @@
                     <img src="Logo.png" alt="Sound of Landscape Logo" class="menu-logo-img" />
                 </a>
                 <div class="flex flex-col leading-none min-w-0">
-                    <span class="font-headline-sm text-[12px] sm:text-headline-sm uppercase tracking-tight text-text-chalk truncate">SOUND OF LANDSCAPE</span>
-                    <span class="font-label-micro text-label-micro text-text-dim uppercase">[ SOL // OP-SYS ]</span>
+                    <span class="font-headline-sm text-[11px] sm:text-headline-sm uppercase tracking-tight text-text-chalk truncate">SOUND OF LANDSCAPE</span>
+                    <span class="hidden sm:block font-label-micro text-label-micro text-text-dim uppercase truncate">[ SOL // OP-SYS ]</span>
                 </div>
             </div>
 
@@ -205,12 +205,12 @@
             </nav>
 
             <!-- Hardware Controls -->
-            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div class="flex items-center gap-1 sm:gap-2 shrink-0">
                 <span id="telemetry-coords" class="hidden xl:inline-flex items-center bg-cavity-black border border-border-hardware px-2 py-1 text-label-micro text-primary-container uppercase">46.8182° N, 8.2275° E</span>
 
                 <div class="flex items-center gap-1">
                     <label id="lbl-sprache" for="langSelect" class="sr-only sm:not-sr-only text-label-micro text-text-dim uppercase">Sprache:</label>
-                    <select id="langSelect" onchange="changeLanguage(this.value)" aria-label="Sprache">
+                    <select id="langSelect" onchange="changeLanguage(this.value)" aria-label="Sprache" class="max-w-[54px] sm:max-w-none">
                         <option value="de">DE</option>
                         <option value="fr">FR</option>
                         <option value="it">IT</option>
@@ -223,7 +223,7 @@
 
                 <div class="flex items-center gap-1">
                     <label id="lbl-view" for="kartenAnsicht" class="sr-only md:not-sr-only text-label-micro text-text-dim uppercase">Ausschnitt:</label>
-                    <select id="kartenAnsicht" onchange="wechsleAnsicht(this.value)" aria-label="Kartenansicht">
+                    <select id="kartenAnsicht" onchange="wechsleAnsicht(this.value)" aria-label="Kartenansicht" class="max-w-[78px] sm:max-w-none">
                         <option id="opt-ch" value="schweiz">Schweiz</option>
                         <option id="opt-eu" value="europa">Europa</option>
                         <option id="opt-world" value="welt">Welt</option>
@@ -256,7 +256,7 @@
 <!-- =========================================================
      MAIN HARDWARE RACK STAGE
 ========================================================= -->
-<main id="app-main" class="w-full min-h-screen bg-surface pt-[calc(88px+env(safe-area-inset-top,0px))] pb-24 lg:pb-10">
+<main id="app-main" class="w-full min-h-screen bg-surface">
     <div class="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4">
 
         <!-- =================================================
@@ -283,7 +283,7 @@
                     </div>
 
                     <!-- Map Chassis Viewport -->
-                    <div id="map-container" class="relative w-full">
+                    <div id="map-container" class="relative w-[calc(100%-8px)] mx-auto sm:w-full">
                         <!-- Relief Scanner Guidance Banner -->
                         <div id="relief-guidance-banner" style="display: none;" class="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] bg-primary-container text-cavity-black px-4 py-2 font-body-mono text-xs font-bold uppercase border-2 border-cavity-black shadow-[3px_3px_0_#000] text-center max-w-[90%]">
                             <span id="relief-guidance-text">Klicke auf der Karte auf deinen Startpunkt und wähle danach das Ziel.</span>
@@ -296,7 +296,7 @@
                             <button type="button" class="icon-btn !h-10 !text-xs uppercase !bg-hazard-red !text-cavity-black" id="btn-relief-cancel" onclick="window.cancelReliefScan()">Abbrechen</button>
                         </div>
 
-                        <div id="map" class="h-[380px] lg:h-[520px] w-full"></div>
+                        <div id="map" class="h-[250px] sm:h-[340px] lg:h-[520px] w-full"></div>
 
                         <!-- On-Map TE Corner Controls -->
                         <div class="absolute bottom-3 left-3 z-[400] flex flex-col gap-1">
@@ -484,7 +484,7 @@
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 font-label-micro pt-1">
                     <span>© 2026 SOUND OF LANDSCAPE</span>
-                    <span class="text-text-chalk uppercase">SIMON ODERMATT // LUZERN</span>
+                    <span class="text-text-chalk uppercase">EVA &amp; SIMON // BERN - LUZERN</span>
                 </div>
             </footer>
         </section>
@@ -508,7 +508,7 @@
                     <button type="button" data-filter="all" class="px-3 py-1.5 bg-primary-container text-cavity-black font-label-micro font-bold uppercase shadow-[2px_2px_0_#000] cursor-pointer shrink-0">ALLE</button>
                 </div>
                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input type="search" id="profiles-search" aria-label="Profile suchen" placeholder="SUCHEN (TITEL / ORT / KAMERA)..." class="bg-cavity-black border border-border-hardware px-3 py-1.5 text-[11px] text-text-chalk placeholder:text-text-dim uppercase outline-none focus:border-primary-container min-w-[220px]" />
+                    <input type="search" id="profiles-search" aria-label="Profile suchen" placeholder="SUCHEN (TITEL / ORT / KAMERA)..." class="bg-cavity-black border border-border-hardware px-3 py-1.5 text-[11px] text-text-chalk placeholder:text-text-dim uppercase outline-none focus:border-primary-container w-full sm:min-w-[220px]" />
                     <select id="profiles-sort" aria-label="Sortierung" class="bg-cavity-black border border-border-hardware px-3 py-1.5 text-[11px] text-secondary uppercase outline-none focus:border-primary-container cursor-pointer">
                         <option value="id">SORT: ID</option>
                         <option value="titel">SORT: TITEL</option>
@@ -991,8 +991,8 @@
 <script src="audio.js?v=12"></script>
 <script src="relief.js"></script>
 <script src="midi.js"></script>
-<script src="ui.js?v=22"></script>
-<script src="pwa.js?v=1"></script>
+<script src="ui.js?v=23"></script>
+<script src="pwa.js?v=2"></script>
 
 <!-- Non-conflicting Shell Fallbacks (overridden if Stage 2 JS defines them) -->
 <script>

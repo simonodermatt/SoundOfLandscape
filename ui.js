@@ -24,7 +24,7 @@ function escapeUiHtml(str) {
     }[tag]));
 }
 
-const map = L.map('map').setView([46.8182, 8.2275], 8);
+const map = L.map('map', { tap: false }).setView([46.8182, 8.2275], 8);
 window.map = map;
 map.attributionControl.setPrefix(false);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
@@ -2257,7 +2257,7 @@ window.renderHomeCarousel = function() {
                     <div class="text-[11px] font-bold text-text-chalk uppercase truncate">${safeTitle}</div>
                     <div class="text-[9px] text-text-dim uppercase truncate">${safeMeta}</div>
                 </div>
-                <button type="button" data-quick-play="${escapeUiHtml(String(pano.id))}" title="Play" aria-label="Play ${safeTitle}" class="w-8 h-8 shrink-0 bg-primary-container text-cavity-black font-bold text-xs flex items-center justify-center border border-cavity-black shadow-[1px_1px_0_#000] hover:bg-tertiary cursor-pointer">▶</button>
+                <button type="button" data-quick-play="${escapeUiHtml(String(pano.id))}" title="Play" aria-label="Play ${safeTitle}" class="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 bg-primary-container text-cavity-black font-bold text-sm flex items-center justify-center border border-cavity-black shadow-[1px_1px_0_#000] hover:bg-tertiary cursor-pointer">▶</button>
             </div>
         </article>`;
     }).join('');
@@ -2453,8 +2453,8 @@ window.renderProfilesRack = function() {
             <div class="flex items-center justify-between gap-2 pt-0.5">
                 <span class="text-[9px] text-secondary uppercase">${escapeUiHtml(String(s.wave || 'darkpad').toUpperCase())} · ${(s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4}P/${(s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2}V</span>
                 <div class="flex items-center gap-1.5">
-                    <button type="button" data-profile-play="${escapeUiHtml(String(pano.id))}" aria-label="Play ${safeTitle}" class="px-2.5 py-1 bg-cavity-black border border-border-hardware text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">▶ PLAY</button>
-                    <button type="button" data-profile-load="${escapeUiHtml(String(pano.id))}" aria-label="Load ${safeTitle} in Synth" class="px-2.5 py-1 bg-primary-container text-cavity-black border border-cavity-black font-label-micro font-bold uppercase cursor-pointer">SYNTH</button>
+                    <button type="button" data-profile-play="${escapeUiHtml(String(pano.id))}" aria-label="Play ${safeTitle}" class="min-h-[40px] px-3 py-2 bg-cavity-black border border-border-hardware text-primary-container hover:bg-primary-container hover:text-cavity-black font-label-micro font-bold uppercase cursor-pointer">▶ PLAY</button>
+                    <button type="button" data-profile-load="${escapeUiHtml(String(pano.id))}" aria-label="Load ${safeTitle} in Synth" class="min-h-[40px] px-3 py-2 bg-primary-container text-cavity-black border border-cavity-black font-label-micro font-bold uppercase cursor-pointer">SYNTH</button>
                 </div>
             </div>
         </article>`;
