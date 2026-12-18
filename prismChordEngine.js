@@ -265,6 +265,17 @@
         });
     }
 
+    function getArrayMinMax(arr) {
+        let min = Infinity;
+        let max = -Infinity;
+        for (let i = 0; i < arr.length; i++) {
+            const v = arr[i];
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+        return { min, max };
+    }
+
     /**
      * Wandelt eine Landschafts-Horizontkurve (kurve_y) in eine mehrstimmige Prism-Progression um.
      * In Bildkoordinaten ist kleineres Y = höherer Berg (Gipfel), größeres Y = tieferes Tal.
@@ -284,8 +295,7 @@
             return buildFromText('Cmaj9 D/C Bm7 Em9');
         }
 
-        const minY = Math.min(...ys);
-        const maxY = Math.max(...ys);
+        const { min: minY, max: maxY } = getArrayMinMax(ys);
         const span = (maxY - minY) || 1;
         const scale = SCALE_PATTERNS[scaleName];
 
@@ -298,8 +308,13 @@
             const slice = ys.slice(start, end);
 
             // Gipfelhöhe invertieren (kleines Y = hohe Erhebung)
-            const avgY = slice.reduce((a, b) => a + b, 0) / slice.length;
-            const peakY = Math.min(...slice);
+            let sumY = 0;
+            let peakY = Infinity;
+            for (let j = 0; j < slice.length; j++) {
+                sumY += slice[j];
+                if (slice[j] < peakY) peakY = slice[j];
+            }
+            const avgY = sumY / slice.length;
             const relAvg = Math.max(0, Math.min(1, (maxY - avgY) / span));
             const relPeak = Math.max(0, Math.min(1, (maxY - peakY) / span));
 
@@ -414,8 +429,7 @@
     function detectLocalPoints(kurve, maxAnzahl, minAbstand, sensibilitaet, typ) {
         if (!Array.isArray(kurve) || kurve.length < 3 || maxAnzahl <= 0) return [];
         const windowRange = Math.max(1, Math.min(Math.floor((kurve.length - 1) / 2), (parseInt(sensibilitaet, 10) || 0) + 2));
-        const maxY = Math.max(...kurve);
-        const minY = Math.min(...kurve);
+        const { min: minY, max: maxY } = getArrayMinMax(kurve);
         const span = (maxY - minY) || 1;
         const spacing = Math.max(1, parseInt(minAbstand, 10) || 1);
 
@@ -485,8 +499,7 @@
     function sampleSegmentAnchors(kurve, numSegments) {
         const len = kurve.length;
         if (len === 0) return [];
-        const maxY = Math.max(...kurve);
-        const minY = Math.min(...kurve);
+        const { min: minY, max: maxY } = getArrayMinMax(kurve);
         const span = (maxY - minY) || 1;
         const count = Math.max(2, numSegments || 4);
         const out = [];
@@ -687,7 +700,7 @@
         merged.sort((a, b) => a.x - b.x);
 
         if (merged.length < 2 && gridLines > 0 && typeof root.findeSchnittpunkte === 'function') {
-            const maxY = Math.max(...kurve);
+            const { max: maxY } = getArrayMinMax(kurve);
             const intersections = root.findeSchnittpunkte(kurve, gridLines, maxY > 0 ? maxY : 100);
             if (Array.isArray(intersections) && intersections.length >= 2) {
                 merged = intersections
@@ -764,8 +777,7 @@
 
         const totalLen = kurve.length;
         const spanX = Math.max(1, totalLen - 1);
-        const globalMinY = Math.min(...kurve);
-        const globalMaxY = Math.max(...kurve);
+        const { min: globalMinY, max: globalMaxY } = getArrayMinMax(kurve);
         const globalSpan = (globalMaxY - globalMinY) || 1;
 
         let segList = vinylSegments.slice();

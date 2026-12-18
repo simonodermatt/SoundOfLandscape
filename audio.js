@@ -647,7 +647,9 @@ window.playVinylAudio = async function(vinylArray) {
         return (totalRotations / currentRpm) * 60;
     };
 
-    if (synthSettings.wave && synthSettings.wave.startsWith('prism_') && window.PrismAppBridge && typeof window.PrismAppBridge.playVinylPrism === 'function') {
+    const prismActive = (synthSettings.wave && synthSettings.wave.startsWith('prism_')) ||
+        (window.PrismAppBridge && typeof window.PrismAppBridge.isVinylOpen === 'function' && window.PrismAppBridge.isVinylOpen());
+    if (prismActive && window.PrismAppBridge && typeof window.PrismAppBridge.playVinylPrism === 'function') {
         await window.PrismAppBridge.playVinylPrism(vinylArray, synthSettings);
         return;
     }

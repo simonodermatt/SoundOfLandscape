@@ -19,6 +19,7 @@
         panoResults: {},
         panoVisualisers: {},
         vinylOpen: false,
+        prevVinylWave: null,
         vinylConfig: {
             sound: 'orchestra',
             theme: 'alpine',
@@ -1295,11 +1296,23 @@
             btn.style.color = bridgeState.vinylOpen ? '#1a1a1a' : '';
         }
 
+        const waveSel = document.getElementById('sel_vinyl_wave');
         if (bridgeState.vinylOpen) {
+            if (waveSel && !String(waveSel.value || '').startsWith('prism_')) {
+                bridgeState.prevVinylWave = waveSel.value;
+                const candidate = `prism_${bridgeState.vinylConfig.sound}`;
+                if (Array.from(waveSel.options).some(opt => opt.value === candidate)) {
+                    waveSel.value = candidate;
+                }
+            }
             panel.style.display = 'block';
             mountVinylPanel();
             refreshVinylPrism();
         } else {
+            if (waveSel && String(waveSel.value || '').startsWith('prism_') && bridgeState.prevVinylWave) {
+                waveSel.value = bridgeState.prevVinylWave;
+                bridgeState.prevVinylWave = null;
+            }
             panel.style.display = 'none';
             destroyVinylVisualiser();
             if (bridgeState.activeMode === 'vinyl') {
@@ -1311,7 +1324,13 @@
     }
 
     async function playVinylPrism(vinylArray, synthSettings) {
-        const arr = Array.isArray(vinylArray) && vinylArray.length ? vinylArray : root.vinylArray;
+        let arr = Array.isArray(vinylArray) && vinylArray.length ? vinylArray : root.vinylArray;
+        if ((!arr || arr.length === 0) && typeof root.generateVinyl === 'function' && Array.isArray(root.panoramenDaten) && root.panoramenDaten.length > 0) {
+            const hudEl = document.getElementById('prism-vinyl-hud');
+            if (hudEl) hudEl.textContent = 'GENERIERE VINYL-DATEN…';
+            await root.generateVinyl();
+            arr = root.vinylArray;
+        }
         if (!arr || arr.length === 0) {
             alert('Bitte generiere zuerst das Vinyl-Array!');
             return;
@@ -1327,76 +1346,86 @@
             }
         }
 
-        stopAudioSafelyForPrism();
+        try {
+            stopAudioSafelyForPrism();
 
-        const actx = typeof root.unlockAudioSynchronously === 'function' ? root.unlockAudioSynchronously() : null;
-        const result = computeVinylHarmony(arr, settings);
-        if (!result || !result.voices || !result.voices.length) return;
+            const actx = typeof root.unlockAudioSynchronously === 'function' ? root.unlockAudioSynchronously() : null;
+            const result = computeVinylHarmony(arr, settings);
+            if (!result || !result.voices || !result.voices.length) return;
 
-        const rpm = parseFloat((document.getElementById('range_vinyl_speed') || {}).value || 33);
-        const tempo = computeVinylTempo(rpm, result.chords.length);
+            const rpm = parseFloat((document.getElementById('range_vinyl_speed') || {}).value || 33);
+            const tempo = computeVinylTempo(rpm, result.chords.length);
 
-        bridgeState.activeMode = 'vinyl';
-        bridgeState.activePanoId = null;
+            bridgeState.activeMode = 'vinyl';
+            bridgeState.activePanoId = null;
 
-        root.vinylAudioState = {
-            isPrism: true,
-            actx,
-            synthSettings: settings,
-            rpm
-        };
+            root.vinylAudioState = {
+                isPrism: true,
+                actx,
+                synthSettings: settings,
+                rpm
+            };
 
-        if (bridgeState.vinylVisualiser) {
-            bridgeState.vinylVisualiser.setData(result.chords, result.voices, result.kurve, result.anchors);
-        }
-
-        const soundWrap = document.getElementById('prism-vinyl-sounds');
-        if (soundWrap) {
-            syncButtonGroup(soundWrap, 'data-prism-sound', bridgeState.vinylConfig.sound, (el, active) => {
-                el.style.borderColor = active ? '#FF6600' : '#333';
-                el.style.background = active ? '#FF6600' : '#14171c';
-                el.style.color = active ? '#111' : '#d4d4d8';
-            });
-        }
-
-        root.PrismSynthEngine.setLoop(bridgeState.vinylConfig.loop);
-        root.PrismSynthEngine.setSound(bridgeState.vinylConfig.sound);
-        root.PrismSynthEngine.setTempo(tempo.bpm, tempo.beatsPerChord);
-        root.PrismSynthEngine.setProgression(result.chords, result.voices);
-        root.PrismSynthEngine.setCallbacks({
-            onChordChange: chordIdx => {
-                const anchor = result.anchors && result.anchors[chordIdx];
-                const prog = root.PrismSynthEngine.getProgress();
-                updateMapPlayhead(prog.progress, anchor, 'vinyl', null, chordIdx);
-            },
-            onComplete: () => {
-                bridgeState.activeMode = null;
-                clearMapVisuals();
-                resetVinylPlaybackUI();
+            if (bridgeState.vinylVisualiser) {
+                bridgeState.vinylVisualiser.setData(result.chords, result.voices, result.kurve, result.anchors);
             }
-        });
 
-        syncMapMarkers(result, 'vinyl', null);
+            const soundWrap = document.getElementById('prism-vinyl-sounds');
+            if (soundWrap) {
+                syncButtonGroup(soundWrap, 'data-prism-sound', bridgeState.vinylConfig.sound, (el, active) => {
+                    el.style.borderColor = active ? '#FF6600' : '#333';
+                    el.style.background = active ? '#FF6600' : '#14171c';
+                    el.style.color = active ? '#111' : '#d4d4d8';
+                });
+            }
 
-        root.vinylIsPlaying = true;
-        root.isPlayingJodelVinyl = false;
-        const btnPlay = document.getElementById('btn-vinyl-play');
-        if (btnPlay) {
-            btnPlay.style.background = '#FF6600';
-            btnPlay.style.color = '#1a1a1a';
+            root.PrismSynthEngine.setLoop(bridgeState.vinylConfig.loop);
+            root.PrismSynthEngine.setSound(bridgeState.vinylConfig.sound);
+            root.PrismSynthEngine.setTempo(tempo.bpm, tempo.beatsPerChord);
+            root.PrismSynthEngine.setProgression(result.chords, result.voices);
+            root.PrismSynthEngine.setCallbacks({
+                onChordChange: chordIdx => {
+                    const anchor = result.anchors && result.anchors[chordIdx];
+                    const prog = root.PrismSynthEngine.getProgress();
+                    updateMapPlayhead(prog.progress, anchor, 'vinyl', null, chordIdx);
+                },
+                onComplete: () => {
+                    bridgeState.activeMode = null;
+                    clearMapVisuals();
+                    resetVinylPlaybackUI();
+                }
+            });
+
+            syncMapMarkers(result, 'vinyl', null);
+
+            root.vinylIsPlaying = true;
+            root.isPlayingJodelVinyl = false;
+            const btnPlay = document.getElementById('btn-vinyl-play');
+            if (btnPlay) {
+                btnPlay.style.background = '#FF6600';
+                btnPlay.style.color = '#1a1a1a';
+            }
+            startVinylPlatterSpin();
+
+            if (typeof root.setTelemetryState === 'function') {
+                root.setTelemetryState('STATUS: PLAYING // PRISM VINYL', 'ENGINE: PRISM STUDIO');
+            }
+
+            const actualTotalDur = (60 / tempo.bpm) * tempo.beatsPerChord * Math.max(1, result.chords.length);
+            const startOffset = (root.vinylProgress > 0 && root.vinylProgress < 0.98)
+                ? root.vinylProgress * actualTotalDur
+                : 0;
+            await root.PrismSynthEngine.play(startOffset);
+            startVinylLoop();
+        } catch (err) {
+            console.error('Prism Vinyl playback error:', err);
+            bridgeState.activeMode = null;
+            clearMapVisuals();
+            resetVinylPlaybackUI();
+            if (typeof root.alert === 'function') {
+                root.alert('Prism Vinyl Fehler: ' + (err && err.message ? err.message : err));
+            }
         }
-        startVinylPlatterSpin();
-
-        if (typeof root.setTelemetryState === 'function') {
-            root.setTelemetryState('STATUS: PLAYING // PRISM VINYL', 'ENGINE: PRISM STUDIO');
-        }
-
-        const actualTotalDur = (60 / tempo.bpm) * tempo.beatsPerChord * Math.max(1, result.chords.length);
-        const startOffset = (root.vinylProgress > 0 && root.vinylProgress < 0.98)
-            ? root.vinylProgress * actualTotalDur
-            : 0;
-        await root.PrismSynthEngine.play(startOffset);
-        startVinylLoop();
     }
 
     function updateVinylSpeed(newRPM) {
@@ -1411,6 +1440,38 @@
     }
 
     function onVinylGenerated() {
+        const waveSel = document.getElementById('sel_vinyl_wave');
+        const wave = waveSel ? String(waveSel.value || '') : '';
+        if (wave.startsWith('prism_')) {
+            const picked = wave.slice(6);
+            if (root.PrismSynthEngine && root.PrismSynthEngine.SOUNDS.some(s => s.id === picked)) {
+                bridgeState.vinylConfig.sound = picked;
+            }
+            if (!bridgeState.vinylOpen) {
+                const panel = document.getElementById('vinyl-prism-panel');
+                const btn = document.getElementById('btn-vinyl-prism-toggle');
+                if (panel) {
+                    bridgeState.vinylOpen = true;
+                    panel.style.display = 'block';
+                    if (btn) {
+                        btn.style.background = '#FF6600';
+                        btn.style.color = '#1a1a1a';
+                    }
+                    mountVinylPanel();
+                }
+            }
+            const soundWrap = document.getElementById('prism-vinyl-sounds');
+            if (soundWrap) {
+                syncButtonGroup(soundWrap, 'data-prism-sound', bridgeState.vinylConfig.sound, (el, active) => {
+                    el.style.borderColor = active ? '#FF6600' : '#333';
+                    el.style.background = active ? '#FF6600' : '#14171c';
+                    el.style.color = active ? '#111' : '#d4d4d8';
+                });
+            }
+            if (bridgeState.activeMode === 'vinyl' && root.PrismSynthEngine && root.PrismSynthEngine.getPosition().playing) {
+                root.PrismSynthEngine.setSound(bridgeState.vinylConfig.sound);
+            }
+        }
         if (bridgeState.vinylOpen) {
             refreshVinylPrism();
         } else {
@@ -1487,6 +1548,7 @@
         updateMapPlayhead,
         clearMapVisuals,
         isPanoOpen,
+        isVinylOpen: () => !!bridgeState.vinylOpen,
         onBeforePanoRerender,
         togglePanoPrism,
         mountPanoPanel,

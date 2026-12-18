@@ -2008,10 +2008,16 @@ window.playJodelVinyl = async function() {
 
 window.playVinyl = function() {
     const t = (typeof text !== 'undefined' && text[window.currentLang]) ? text[window.currentLang] : {};
+    const selectedWave = document.getElementById('sel_vinyl_wave')?.value || '';
+    const usePrism = selectedWave.startsWith('prism_') ||
+        (window.PrismAppBridge && typeof window.PrismAppBridge.isVinylOpen === 'function' && window.PrismAppBridge.isVinylOpen());
 
     if (!window.vinylArray || window.vinylArray.length === 0) {
-        alert(t.alert_gen_vinyl_array_first || "Bitte generiere zuerst das Vinyl-Array!");
-        return;
+        const canAutoGenPrism = usePrism && Array.isArray(window.panoramenDaten) && window.panoramenDaten.length > 0;
+        if (!canAutoGenPrism) {
+            alert(t.alert_gen_vinyl_array_first || "Bitte generiere zuerst das Vinyl-Array!");
+            return;
+        }
     }
 
     let btnPlay = document.getElementById('btn-vinyl-play');
@@ -2026,6 +2032,11 @@ window.playVinyl = function() {
             btnPlay.style.background = '';
             btnPlay.style.color = '';
         }
+        return;
+    }
+
+    if (usePrism && window.PrismAppBridge && typeof window.PrismAppBridge.playVinylPrism === 'function') {
+        void window.playVinylAudio(window.vinylArray);
         return;
     }
 

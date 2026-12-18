@@ -97,13 +97,23 @@
         function drawPanoramaBackdrop(w, h, pb, ts) {
             const curve = state.panoramaCurve;
             if (!curve || curve.length < 3) return;
-            const ys = curve.map(pt => {
-                if (typeof pt === 'number') return pt;
-                if (pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) return Number(pt.y);
-                return Number((pt && pt.rawY) || 0);
-            });
-            const minY = Math.min(...ys);
-            const maxY = Math.max(...ys);
+            const step = Math.max(1, Math.floor(curve.length / 400));
+            const ys = [];
+            let minY = Infinity;
+            let maxY = -Infinity;
+            for (let i = 0; i < curve.length; i += step) {
+                const pt = curve[i];
+                let y = 0;
+                if (typeof pt === 'number') y = pt;
+                else if (pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) y = Number(pt.y);
+                else y = Number((pt && pt.rawY) || 0);
+                if (Number.isFinite(y)) {
+                    ys.push(y);
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+            if (ys.length < 2) return;
             const span = (maxY - minY) || 1;
             const silhouetteYAtNorm = normX => {
                 const idx = Math.max(0, Math.min(ys.length - 1, Math.round(normX * (ys.length - 1))));
