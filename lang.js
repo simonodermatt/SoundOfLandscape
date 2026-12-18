@@ -1,90 +1,1002 @@
-// lang.js - Mehrsprachigkeit für den Panorama Synthesizer (Supabase REST + Offline-Cache)
+// lang.js - Mehrsprachigkeit (DE, EN, FR, IT, ES, UK, RU)
+// Priorität: 1) Supabase Tabelle `translations` (falls nicht leer) -> 2) BUILTIN_TRANSLATIONS
 
-// Globales text-Objekt für synchrone Kompatibilität in der gesamten App
-window.text = {
-    de: {},
-    fr: {},
-    it: {},
-    en: {},
-    uk: {},
-    ru: {},
-    es: {}
-};
-var text = window.text;
+(function (root) {
+    'use strict';
 
-const OFFLINE_TRANSLATIONS_KEY = 'sol_offline_translations_v1';
+    const SUPPORTED_LANGS = ['de', 'fr', 'it', 'en', 'es', 'uk', 'ru'];
+    const OFFLINE_TRANSLATIONS_KEY = 'sol_offline_translations_v1';
+    const SAVED_LANG_KEY = 'sol_lang';
 
-function applyTranslationRows(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) return false;
-    const supportedLangs = ['de', 'fr', 'it', 'en', 'uk', 'ru', 'es'];
-
-    supportedLangs.forEach(lang => {
-        if (!window.text[lang]) {
-            window.text[lang] = {};
+    const BUILTIN_TRANSLATIONS = {
+        de: {
+            sprache: 'Sprache:',
+            ausschnitt: 'Ausschnitt:',
+            schweiz: 'Schweiz',
+            europa: 'Europa',
+            welt: 'Welt',
+            nav_gps: 'GPS',
+            nav_profiles: 'PROFILE',
+            nav_rec: 'REC',
+            nav_synth: 'SYNTH',
+            btn_install_short: 'APP',
+            btn_install_full: 'APP INSTALL',
+            btn_install_tooltip: 'Als App installieren (Offline-fähig)',
+            btn_info_title: 'Projekt Info',
+            btn_admin_title: 'Admin Dashboard',
+            btn_user_title: 'Namen ändern',
+            lbl_guest: 'Gast',
+            status_ready: 'STATUS: READY // CHIMERA JODEL',
+            status_offline: 'STATUS: OFFLINE // LOKALE ENGINE BEREIT',
+            badge_offline: 'OFFLINE // CACHE',
+            badge_app: 'APP MODUS',
+            lbl_standorte: 'STANDORTE',
+            lbl_archive: 'ARCHIVE',
+            lbl_standorte_count: '{n} STANDORTE',
+            lbl_presets_count: '{n} PRESETS',
+            lbl_profiles_count: '{n} PROFILE',
+            lbl_loading: 'LADE...',
+            btn_vinyl_sonification: 'VINYL SONIFIKATION',
+            btn_relief_scan: 'RELIEF SCANNER',
+            btn_klang_profile: 'KLANG PROFILE',
+            btn_projekt_info: 'PROJEKT // INFO',
+            btn_kontakt: 'KONTAKT',
+            lbl_elevation_cutoff: 'HÖHEN-FILTER',
+            lbl_elev_all: 'ALLE',
+            lbl_elev_0m: '0M (ALLE)',
+            lbl_key_scale: 'TONLEITER-FILTER',
+            lbl_all: 'ALLE',
+            hdr_carousel: 'ERFASSTE FOTOS & HORIZONT-DATEN',
+            lbl_loading_panoramas: 'LADE PANORAMA-ARCHIVE...',
+            lbl_none_panoramas: 'KEINE PANORAMEN FÜR AKTIVEN FILTER',
+            lbl_no_image: 'KEIN BILD',
+            btn_export_wav: 'WAV exportieren',
+            btn_export_mid: 'MIDI exportieren',
+            btn_close_detail: 'Schliessen',
+            btn_impressum: '[ IMPRESSUM ]',
+            btn_datenschutz: '[ DATENSCHUTZ ]',
+            btn_impressum_plain: 'IMPRESSUM',
+            btn_datenschutz_plain: 'DATENSCHUTZ',
+            hdr_profiles_core: 'DSP CORE // CHIMERA + WARM',
+            ph_search_profiles: 'SUCHEN (TITEL / ORT / KAMERA)...',
+            sort_id: 'SORT: ID',
+            sort_titel: 'SORT: TITEL',
+            sort_datum: 'SORT: DATUM',
+            sort_elevation: 'SORT: HÖHE',
+            lbl_active_profile: 'AKTIVES PROFIL',
+            hdr_no_profile: 'KEIN PROFIL AUSGEWÄHLT',
+            desc_no_profile: 'WÄHLE EIN PANORAMA AUS DER LISTE ODER KARTE',
+            hdr_contour_spectrum: 'HORIZONT KONTUR-SPEKTRUM',
+            lbl_analyzed: 'HORIZONT: ANALYSIERT',
+            lbl_engine: 'ENGINE',
+            lbl_modus: 'MODUS',
+            lbl_standby: 'BEREIT',
+            lbl_datum: 'DATUM',
+            lbl_quelle: 'QUELLE',
+            lbl_optisch: 'Optisch',
+            lbl_relief: 'Relief',
+            lbl_peaks_valleys: 'GIPFEL / TÄLER',
+            lbl_coords: 'KOORDINATEN',
+            lbl_synth_scale: 'SYNTH // TONLEITER',
+            btn_audition: 'VORHÖREN',
+            btn_stop_audio: 'STOPP',
+            btn_load_to_synth: 'IN SYNTH LADEN',
+            btn_play: '▶ PLAY',
+            btn_synth: 'SYNTH',
+            lbl_profiles_loading: 'LADE KLANGPROFILE...',
+            lbl_profiles_none: 'KEINE KLANGPROFILE GEFUNDEN',
+            lbl_master_bus: 'MASTER-STEUERUNG',
+            btn_new_scan: 'NEUER SCAN (+)',
+            btn_export_wav_short: 'EXPORT WAV',
+            btn_export_mid_short: 'EXPORT MID',
+            hdr_vinyl_scanner: '[ ENG // VINYL GROOVE SCANNER ]',
+            btn_rec_dub: 'REC DUB',
+            hdr_midi_interface: '[ MIDI K.O. II INTERFACE ]',
+            midi_no_out: '-- KEIN MIDI OUT --',
+            midi_no_in: '-- KEIN MIDI IN --',
+            btn_connect_midi: '[ MIDI VERBINDEN ]',
+            btn_midi_active: '[ MIDI AKTIV ]',
+            btn_midi_starting: '[ STARTE... ]',
+            hdr_vinyl_cuts: 'VINYL CUTS // DUBPLATES',
+            lbl_community_archive: 'COMMUNITY ARCHIV',
+            hdr_no_pano_loaded: 'KEIN PANORAMA IM SYNTH-RACK GELADEN',
+            desc_no_pano_loaded: 'Wähle ein Panorama in den Klangprofilen oder auf der GPS-Karte aus, oder starte direkt einen topografischen Relief-Scan.',
+            btn_open_profiles: 'PROFILE ÖFFNEN',
+            btn_open_gps: 'GPS KARTE',
+            btn_relief_scan_short: 'RELIEF SCAN',
+            lbl_community_presets: 'Community Presets',
+            lbl_no_presets: 'Noch keine Presets vorhanden.',
+            lbl_loading_presets: 'Lade Community Presets...',
+            lbl_offline_presets: 'Offline — Presets für diesen Standort nicht gecached.',
+            lbl_err_presets: 'Fehler beim Laden.',
+            lbl_loading_vinyls: 'Lade Vinyl Records...',
+            lbl_no_vinyls: 'Noch keine Vinyls vorhanden.',
+            lbl_offline_vinyls: 'Offline — Vinyls nicht gecached.',
+            lbl_err_vinyls: 'Fehler beim Laden.',
+            lbl_unnamed: 'Ohne Namen',
+            lbl_unknown: 'Unbekannt',
+            lbl_by_user: 'von {user}',
+            btn_delete_title: 'Löschen',
+            confirm_delete_vinyl: 'Möchtest du dieses Vinyl wirklich löschen?',
+            btn_hq_wasm: 'HQ WASM',
+            btn_hq_tooltip: 'Optional: Volle Chimera-WASM-Qualität einmalig im Hintergrund rendern & cachen',
+            lbl_hq_failed: 'HQ WASM Render fehlgeschlagen: ',
+            vinyl_btn_gen: 'GEN',
+            vinyl_btn_jodel_gen: 'JODEL GEN',
+            vinyl_btn_jodel_play: 'JODEL PLAY',
+            vinyl_btn_play: 'PLAY',
+            vinyl_btn_load: 'LADEN',
+            vinyl_btn_save: 'SAVE',
+            btn_fullscreen_close: 'Vollbild schliessen',
+            modal_info_title: 'PROJEKT // SOUND OF LANDSCAPE',
+            modal_info_p1: 'verwandelt Bergpanoramen, Horizontlinien und topografische Höhenprofile in spielbare Synthesizer- und Vokal-Klanglandschaften.',
+            modal_info_p2_title: 'Chimera Jodel Vocal Synth:',
+            modal_info_p2: 'Die in Rust/WebAssembly laufende Vokal-Engine berechnet aus Gipfeln und Tälern dynamische Registerwechsel zwischen Bruststimme und Falsett-Jodel (inkl. M↔F Morphing, Jodelsprung-Intensität und Echtzeit-Anatomie-Ansicht [ VOX ]).',
+            modal_info_p3_title: 'Hardware & Export:',
+            modal_info_p3: 'Neben dem Horizont-Scanner und dem Vinyl Groove Scanner stehen Web-MIDI-Steuerung (Teenage Engineering K.O. II kompatibel) sowie WAV- und MIDI-Export zur Verfügung.',
+            btn_app_offline: 'APP & OFFLINE CACHE',
+            modal_contact_title: 'KONTAKT // INITIATOR',
+            modal_contact_location: 'Luzern, Schweiz',
+            modal_contact_desc: 'Experimentelle Web-Audio-Applikation zur Sonifikation topografischer Höhenprofile. Community-Presets werden anonym über Supabase gespeichert.',
+            modal_pwa_title: 'APP // INSTALL & OFFLINE-MODUS',
+            pwa_mode: 'MODUS',
+            pwa_mode_app: 'INSTALLIERT (APP)',
+            pwa_mode_tab: 'BROWSER-TAB',
+            pwa_sw: 'SERVICE WORKER',
+            pwa_sw_active: 'AKTIV (OFFLINE BEREIT)',
+            pwa_sw_init: 'INITIALISIERT...',
+            pwa_sw_unsupported: 'NICHT UNTERSTÜTZT',
+            pwa_net: 'NETZ',
+            pwa_net_online: 'ONLINE',
+            pwa_net_offline: 'OFFLINE',
+            pwa_install_desc: 'Installiere Sound of Landscape als eigenständige Desktop- oder Mobile-App mit lokal gecachter Chimera-Engine.',
+            pwa_btn_install_now: 'JETZT ALS APP INSTALLIEREN',
+            pwa_manual_install: 'MANUELLE APP-INSTALLATION',
+            pwa_installed_msg: 'App läuft im Standalone-Modus — lokale Audio- & Chimera-Engine aktiv.',
+            pwa_guide_ios: 'iPhone / iPad (Safari): Tippe in der Safari-Leiste auf Teilen (□↑) und wähle „Zum Home-Bildschirm“.',
+            pwa_guide_android: 'Android (Chrome / Edge): Tippe oben rechts auf das Menü (⋮) und wähle „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.',
+            pwa_guide_edge: 'Microsoft Edge (Desktop): Klicke in der Adressleiste auf das App-Symbol (⊞+) oder über ··· → Apps → „Diese Site als App installieren“.',
+            pwa_guide_desktop: 'Desktop-Browser: Klicke in Chrome oder Edge in der Adressleiste auf das Installieren-Symbol (⊞+).',
+            pwa_offline_hdr: 'OFFLINE-SPEICHER // PANORAMA-PAKET',
+            pwa_check_status: 'STATUS PRÜFEN',
+            pwa_engine_shell: 'ENGINE & SHELL',
+            pwa_panoramas: 'PANORAMAS',
+            pwa_map_tiles: 'KARTEN-TILES',
+            pwa_offline_hint: 'Die Audio-Engine, UI und Chimera WASM-Stimme sind automatisch offline verfügbar. Für Bergtouren ohne Empfang kannst du hier alle geladenen Panoramas vorab sichern:',
+            pwa_btn_prefetch: 'ALLE PANORAMAS OFFLINE SICHERN',
+            pwa_btn_prefetching: 'SICHERE DATEN...',
+            pwa_btn_clear: 'CACHE LEEREN',
+            pwa_stats_shell: '{shell} Shell + {runtime} CDN',
+            pwa_stats_data: '{daten} Medien ({api} API)',
+            pwa_stats_tiles: '{tiles} Kacheln',
+            pwa_stats_waiting: 'Wartet auf SW...',
+            pwa_prefetch_checking: 'Prüfe {total} Offline-Ressourcen...',
+            pwa_prefetch_progress: 'Sichere Offline-Paket: {completed} / {total} Dateien ({pct}%)',
+            pwa_prefetch_done: 'Fertig: {cached} neu gesichert, {skipped} bereits im Cache',
+            pwa_prefetch_done_failed: ', {failed} übersprungen',
+            pwa_cache_cleared: 'Medien- und Kachel-Cache wurde geleert.',
+            err_offline_write: 'Offline-Modus: {action} erfordert eine aktive Internetverbindung.',
+            action_save_presets: 'Speichern von Presets',
+            action_delete_presets: 'Löschen von Presets',
+            action_save_vinyl: 'Speichern von Vinyls',
+            action_delete_vinyl: 'Löschen von Vinyls',
+            err_offline_prefetch: 'Offline-Modus: Zum erstmaligen Laden aller Panoramas wird kurz Internet benötigt.',
+            err_webaudio_unsupported: 'Web Audio API wird von diesem Browser nicht unterstützt.',
+            err_master_bus: 'Master-Bus konnte nicht initialisiert werden.',
+            err_no_audio_rec: 'Keine Audiodaten aufgenommen.',
+            err_chimera_live_dub: 'Chimera Jodel läuft aktuell live. Nutze [ REC DUB ● ] im REC-Tab, um den Jodel-Mix direkt als WAV mitzuschneiden.',
+            err_no_horizon_wav: 'Keine Horizontdaten für WAV-Export gefunden.',
+            err_no_peaks_wav: 'Mit diesen Einstellungen wurden keine Gipfel/Täler für den Export gefunden.',
+            err_offline_audio_unsupported: 'OfflineAudioContext wird von diesem Browser nicht unterstützt.',
+            err_no_horizon_midi: 'Keine Horizontdaten für MIDI-Export gefunden.',
+            err_no_points_midi: 'Mit diesen Einstellungen wurden keine Punkte für MIDI gefunden.',
+            err_no_active_wav: 'Kein aktives Panorama oder Vinyl für WAV-Export ausgewählt.',
+            err_no_active_midi: 'Kein aktives Panorama oder Vinyl für MIDI-Export ausgewählt.',
+            err_midi_unsupported: 'Web MIDI API wird von deinem Browser nicht unterstützt.',
+            err_midi_access: 'Fehler beim Zugriff auf MIDI-Geräte: ',
+            err_relief_query: 'Fehler bei der Relief-Abfrage: ',
+            err_chimera_not_loaded: 'Chimera Vocal-Engine ist nicht geladen.'
+        },
+        en: {
+            sprache: 'Language:',
+            ausschnitt: 'View:',
+            schweiz: 'Switzerland',
+            europa: 'Europe',
+            welt: 'World',
+            nav_gps: 'GPS',
+            nav_profiles: 'PROFILES',
+            nav_rec: 'REC',
+            nav_synth: 'SYNTH',
+            btn_install_short: 'APP',
+            btn_install_full: 'INSTALL APP',
+            btn_install_tooltip: 'Install as offline-capable app',
+            btn_info_title: 'Project Info',
+            btn_admin_title: 'Admin Dashboard',
+            btn_user_title: 'Change name',
+            lbl_guest: 'Guest',
+            status_ready: 'STATUS: READY // CHIMERA JODEL',
+            status_offline: 'STATUS: OFFLINE // LOCAL ENGINE READY',
+            badge_offline: 'OFFLINE // CACHE',
+            badge_app: 'APP MODE',
+            lbl_standorte: 'LOCATIONS',
+            lbl_archive: 'ARCHIVE',
+            lbl_standorte_count: '{n} LOCATIONS',
+            lbl_presets_count: '{n} PRESETS',
+            lbl_profiles_count: '{n} PROFILES',
+            lbl_loading: 'LOADING...',
+            btn_vinyl_sonification: 'VINYL SONIFICATION',
+            btn_relief_scan: 'RELIEF SCANNER',
+            btn_klang_profile: 'SOUND PROFILES',
+            btn_projekt_info: 'PROJECT // INFO',
+            btn_kontakt: 'CONTACT',
+            lbl_elevation_cutoff: 'ELEVATION CUTOFF',
+            lbl_elev_all: 'ALL',
+            lbl_elev_0m: '0M (ALL)',
+            lbl_key_scale: 'KEY SCALE FILTER',
+            lbl_all: 'ALL',
+            hdr_carousel: 'CAPTURED PHOTOS & HORIZON DATA',
+            lbl_loading_panoramas: 'LOADING PANORAMA ARCHIVE...',
+            lbl_none_panoramas: 'NO PANORAMAS MATCH ACTIVE FILTER',
+            lbl_no_image: 'NO IMAGE',
+            btn_export_wav: 'Export WAV',
+            btn_export_mid: 'Export MIDI',
+            btn_close_detail: 'Close',
+            btn_impressum: '[ IMPRINT ]',
+            btn_datenschutz: '[ PRIVACY ]',
+            btn_impressum_plain: 'IMPRINT',
+            btn_datenschutz_plain: 'PRIVACY',
+            hdr_profiles_core: 'DSP CORE // CHIMERA + WARM',
+            ph_search_profiles: 'SEARCH (TITLE / PLACE / CAMERA)...',
+            sort_id: 'SORT: ID',
+            sort_titel: 'SORT: TITLE',
+            sort_datum: 'SORT: DATE',
+            sort_elevation: 'SORT: ELEVATION',
+            lbl_active_profile: 'ACTIVE PROFILE',
+            hdr_no_profile: 'NO PROFILE SELECTED',
+            desc_no_profile: 'CHOOSE A PANORAMA FROM THE LIST OR MAP',
+            hdr_contour_spectrum: 'HORIZON CONTOUR SPECTRUM',
+            lbl_analyzed: 'HORIZON: ANALYZED',
+            lbl_engine: 'ENGINE',
+            lbl_modus: 'MODE',
+            lbl_standby: 'STANDBY',
+            lbl_datum: 'DATE',
+            lbl_quelle: 'SOURCE',
+            lbl_optisch: 'Optical',
+            lbl_relief: 'Relief',
+            lbl_peaks_valleys: 'PEAKS / VALLEYS',
+            lbl_coords: 'COORDINATES',
+            lbl_synth_scale: 'SYNTH // SCALE',
+            btn_audition: 'AUDITION',
+            btn_stop_audio: 'STOP',
+            btn_load_to_synth: 'LOAD TO SYNTH',
+            btn_play: '▶ PLAY',
+            btn_synth: 'SYNTH',
+            lbl_profiles_loading: 'LOADING SOUND PROFILES...',
+            lbl_profiles_none: 'NO SOUND PROFILES FOUND',
+            lbl_master_bus: 'MASTER OPERATIONS BUS',
+            btn_new_scan: 'NEW SCAN (+)',
+            btn_export_wav_short: 'EXPORT WAV',
+            btn_export_mid_short: 'EXPORT MID',
+            hdr_vinyl_scanner: '[ ENG // VINYL GROOVE SCANNER ]',
+            btn_rec_dub: 'REC DUB',
+            hdr_midi_interface: '[ MIDI K.O. II INTERFACE ]',
+            midi_no_out: '-- NO MIDI OUT --',
+            midi_no_in: '-- NO MIDI IN --',
+            btn_connect_midi: '[ CONNECT MIDI ]',
+            btn_midi_active: '[ MIDI ACTIVE ]',
+            btn_midi_starting: '[ STARTING... ]',
+            hdr_vinyl_cuts: 'VINYL CUTS // DUBPLATES',
+            lbl_community_archive: 'COMMUNITY ARCHIVE',
+            hdr_no_pano_loaded: 'NO PANORAMA LOADED IN SYNTH RACK',
+            desc_no_pano_loaded: 'Select a panorama in Sound Profiles or on the GPS map, or start a topographic relief scan directly.',
+            btn_open_profiles: 'OPEN PROFILES',
+            btn_open_gps: 'GPS MAP',
+            btn_relief_scan_short: 'RELIEF SCAN',
+            lbl_community_presets: 'Community Presets',
+            lbl_no_presets: 'No presets saved yet.',
+            lbl_loading_presets: 'Loading community presets...',
+            lbl_offline_presets: 'Offline — presets for this location are not cached.',
+            lbl_err_presets: 'Error loading presets.',
+            lbl_loading_vinyls: 'Loading vinyl records...',
+            lbl_no_vinyls: 'No vinyl records yet.',
+            lbl_offline_vinyls: 'Offline — vinyls not cached.',
+            lbl_err_vinyls: 'Error loading vinyls.',
+            lbl_unnamed: 'Untitled',
+            lbl_unknown: 'Unknown',
+            lbl_by_user: 'by {user}',
+            btn_delete_title: 'Delete',
+            confirm_delete_vinyl: 'Do you really want to delete this vinyl?',
+            btn_hq_wasm: 'HQ WASM',
+            btn_hq_tooltip: 'Optional: render & cache full Chimera WASM quality in background',
+            lbl_hq_failed: 'HQ WASM render failed: ',
+            vinyl_btn_gen: 'GEN',
+            vinyl_btn_jodel_gen: 'YODEL GEN',
+            vinyl_btn_jodel_play: 'YODEL PLAY',
+            vinyl_btn_play: 'PLAY',
+            vinyl_btn_load: 'LOAD',
+            vinyl_btn_save: 'SAVE',
+            btn_fullscreen_close: 'Close fullscreen',
+            modal_info_title: 'PROJECT // SOUND OF LANDSCAPE',
+            modal_info_p1: 'turns mountain panoramas, horizon lines and topographic elevation profiles into playable synthesizer and vocal soundscapes.',
+            modal_info_p2_title: 'Chimera Yodel Vocal Synth:',
+            modal_info_p2: 'Running in Rust/WebAssembly, the vocal engine calculates dynamic chest-to-falsetto yodel breaks from peaks and valleys (incl. M↔F morphing, yodel jump intensity and real-time [ VOX ] anatomy view).',
+            modal_info_p3_title: 'Hardware & Export:',
+            modal_info_p3: 'In addition to the Horizon Scanner and Vinyl Groove Scanner, Web MIDI control (Teenage Engineering K.O. II compatible) plus WAV and MIDI export are available.',
+            btn_app_offline: 'APP & OFFLINE CACHE',
+            modal_contact_title: 'CONTACT // INITIATOR',
+            modal_contact_location: 'Lucerne, Switzerland',
+            modal_contact_desc: 'Experimental Web Audio application for sonifying topographic elevation profiles. Community presets are stored anonymously via Supabase.',
+            modal_pwa_title: 'APP // INSTALL & OFFLINE MODE',
+            pwa_mode: 'MODE',
+            pwa_mode_app: 'INSTALLED (APP)',
+            pwa_mode_tab: 'BROWSER TAB',
+            pwa_sw: 'SERVICE WORKER',
+            pwa_sw_active: 'ACTIVE (OFFLINE READY)',
+            pwa_sw_init: 'INITIALIZING...',
+            pwa_sw_unsupported: 'NOT SUPPORTED',
+            pwa_net: 'NETWORK',
+            pwa_net_online: 'ONLINE',
+            pwa_net_offline: 'OFFLINE',
+            pwa_install_desc: 'Install Sound of Landscape as a standalone desktop or mobile app with a locally cached Chimera engine.',
+            pwa_btn_install_now: 'INSTALL AS APP NOW',
+            pwa_manual_install: 'MANUAL APP INSTALLATION',
+            pwa_installed_msg: 'App is running in standalone mode — local audio & Chimera engine active.',
+            pwa_guide_ios: 'iPhone / iPad (Safari): Tap Share (□↑) in Safari and choose "Add to Home Screen".',
+            pwa_guide_android: 'Android (Chrome / Edge): Open the top-right browser menu (⋮) and choose "Install app" or "Add to Home screen".',
+            pwa_guide_edge: 'Microsoft Edge (Desktop): Click the App icon (⊞+) in the address bar or ··· → Apps → "Install this site as an app".',
+            pwa_guide_desktop: 'Desktop Browser: Click the Install icon (⊞+) in Chrome or Edge address bar.',
+            pwa_offline_hdr: 'OFFLINE STORAGE // PANORAMA PACK',
+            pwa_check_status: 'CHECK STATUS',
+            pwa_engine_shell: 'ENGINE & SHELL',
+            pwa_panoramas: 'PANORAMAS',
+            pwa_map_tiles: 'MAP TILES',
+            pwa_offline_hint: 'The audio engine, UI and Chimera WASM voice work offline automatically. For mountain trips without signal, save all loaded panoramas locally:',
+            pwa_btn_prefetch: 'SAVE ALL PANORAMAS OFFLINE',
+            pwa_btn_prefetching: 'SAVING DATA...',
+            pwa_btn_clear: 'CLEAR CACHE',
+            pwa_stats_shell: '{shell} shell + {runtime} CDN',
+            pwa_stats_data: '{daten} media ({api} API)',
+            pwa_stats_tiles: '{tiles} tiles',
+            pwa_stats_waiting: 'Waiting for SW...',
+            pwa_prefetch_checking: 'Checking {total} offline assets...',
+            pwa_prefetch_progress: 'Saving offline pack: {completed} / {total} files ({pct}%)',
+            pwa_prefetch_done: 'Done: {cached} newly saved, {skipped} already cached',
+            pwa_prefetch_done_failed: ', {failed} skipped',
+            pwa_cache_cleared: 'Media and tile cache cleared.',
+            err_offline_write: 'Offline mode: {action} requires an active internet connection.',
+            action_save_presets: 'Saving presets',
+            action_delete_presets: 'Deleting presets',
+            action_save_vinyl: 'Saving vinyls',
+            action_delete_vinyl: 'Deleting vinyls',
+            err_offline_prefetch: 'Offline mode: Internet is required once to download all panoramas.',
+            err_webaudio_unsupported: 'Web Audio API is not supported by this browser.',
+            err_master_bus: 'Master bus could not be initialized.',
+            err_no_audio_rec: 'No audio data recorded.',
+            err_chimera_live_dub: 'Chimera Yodel is playing live. Use [ REC DUB ● ] in the REC tab to capture the mix directly as WAV.',
+            err_no_horizon_wav: 'No horizon data found for WAV export.',
+            err_no_peaks_wav: 'No peaks or valleys found with these settings for export.',
+            err_offline_audio_unsupported: 'OfflineAudioContext is not supported by this browser.',
+            err_no_horizon_midi: 'No horizon data found for MIDI export.',
+            err_no_points_midi: 'No points found with these settings for MIDI.',
+            err_no_active_wav: 'No active panorama or vinyl selected for WAV export.',
+            err_no_active_midi: 'No active panorama or vinyl selected for MIDI export.',
+            err_midi_unsupported: 'Web MIDI API is not supported by your browser.',
+            err_midi_access: 'Error accessing MIDI devices: ',
+            err_relief_query: 'Relief query error: ',
+            err_chimera_not_loaded: 'Chimera vocal engine is not loaded.'
+        },
+        fr: {
+            sprache: 'Langue :',
+            ausschnitt: 'Vue :',
+            schweiz: 'Suisse',
+            europa: 'Europe',
+            welt: 'Monde',
+            nav_gps: 'GPS',
+            nav_profiles: 'PROFILS',
+            nav_rec: 'REC',
+            nav_synth: 'SYNTH',
+            btn_install_short: 'APP',
+            btn_install_full: 'INSTALLER APP',
+            btn_install_tooltip: "Installer comme application hors ligne",
+            btn_info_title: 'Infos projet',
+            btn_admin_title: 'Administration',
+            btn_user_title: 'Changer le nom',
+            lbl_guest: 'Invité',
+            status_ready: 'STATUT : PRÊT // CHIMERA JODEL',
+            status_offline: 'STATUT : HORS LIGNE // MOTEUR LOCAL PRÊT',
+            badge_offline: 'HORS LIGNE',
+            badge_app: 'MODE APP',
+            lbl_standorte: 'LIEUX',
+            lbl_archive: 'ARCHIVES',
+            lbl_standorte_count: '{n} LIEUX',
+            lbl_presets_count: '{n} PRESETS',
+            lbl_profiles_count: '{n} PROFILS',
+            btn_vinyl_sonification: 'SONIFICATION VINYLE',
+            btn_relief_scan: 'SCANNER RELIEF',
+            btn_klang_profile: 'PROFILS SONORES',
+            btn_projekt_info: 'PROJET // INFO',
+            btn_kontakt: 'CONTACT',
+            lbl_elevation_cutoff: 'FILTRE ALTITUDE',
+            lbl_elev_all: 'TOUS',
+            lbl_elev_0m: '0M (TOUS)',
+            lbl_key_scale: 'FILTRE GAMME',
+            lbl_all: 'TOUS',
+            hdr_carousel: 'PHOTOS & DONNÉES HORIZON',
+            lbl_loading_panoramas: 'CHARGEMENT DES PANORAMAS...',
+            lbl_none_panoramas: 'AUCUN PANORAMA POUR CE FILTRE',
+            lbl_no_image: 'PAS D’IMAGE',
+            btn_export_wav: 'Exporter WAV',
+            btn_export_mid: 'Exporter MIDI',
+            btn_close_detail: 'Fermer',
+            btn_impressum: '[ MENTIONS ]',
+            btn_datenschutz: '[ CONFIDENTIALITÉ ]',
+            btn_impressum_plain: 'MENTIONS LÉGALES',
+            btn_datenschutz_plain: 'CONFIDENTIALITÉ',
+            ph_search_profiles: 'RECHERCHER (TITRE / LIEU / CAM)...',
+            sort_id: 'TRI : ID',
+            sort_titel: 'TRI : TITRE',
+            sort_datum: 'TRI : DATE',
+            sort_elevation: 'TRI : ALTITUDE',
+            lbl_active_profile: 'PROFIL ACTIF',
+            hdr_no_profile: 'AUCUN PROFIL SÉLECTIONNÉ',
+            desc_no_profile: 'CHOISISSEZ UN PANORAMA SUR LA LISTE OU LA CARTE',
+            hdr_contour_spectrum: 'SPECTRE DU CONTOUR HORIZON',
+            lbl_analyzed: 'HORIZON : ANALYSÉ',
+            lbl_engine: 'MOTEUR',
+            lbl_modus: 'MODE',
+            lbl_standby: 'VEILLE',
+            lbl_datum: 'DATE',
+            lbl_quelle: 'SOURCE',
+            lbl_optisch: 'Optique',
+            lbl_relief: 'Relief',
+            lbl_peaks_valleys: 'SOMMETS / VALLÉES',
+            lbl_coords: 'COORDONNÉES',
+            lbl_synth_scale: 'SYNTH // GAMME',
+            btn_audition: 'ÉCOUTER',
+            btn_stop_audio: 'STOP',
+            btn_load_to_synth: 'CHARGER SYNTH',
+            btn_play: '▶ LIRE',
+            btn_synth: 'SYNTH',
+            lbl_profiles_loading: 'CHARGEMENT DES PROFILS...',
+            lbl_profiles_none: 'AUCUN PROFIL TROUVÉ',
+            lbl_master_bus: 'OPÉRATIONS MASTER',
+            btn_new_scan: 'NOUVEAU SCAN (+)',
+            btn_export_wav_short: 'EXPORT WAV',
+            btn_export_mid_short: 'EXPORT MID',
+            btn_rec_dub: 'REC DUB',
+            midi_no_out: '-- AUCUN MIDI OUT --',
+            midi_no_in: '-- AUCUN MIDI IN --',
+            btn_connect_midi: '[ CONNECTER MIDI ]',
+            btn_midi_active: '[ MIDI ACTIF ]',
+            btn_midi_starting: '[ DÉMARRAGE... ]',
+            lbl_community_archive: 'ARCHIVE COMMUNAUTÉ',
+            hdr_no_pano_loaded: 'AUCUN PANORAMA CHARGÉ',
+            desc_no_pano_loaded: 'Sélectionnez un panorama dans Profils ou sur la carte GPS, ou lancez un scan de relief.',
+            btn_open_profiles: 'OUVRIR PROFILS',
+            btn_open_gps: 'CARTE GPS',
+            btn_relief_scan_short: 'SCAN RELIEF',
+            lbl_community_presets: 'Préréglages Communauté',
+            lbl_no_presets: 'Aucun préréglage.',
+            lbl_loading_presets: 'Chargement des préréglages...',
+            lbl_offline_presets: 'Hors ligne — préréglages non en cache.',
+            lbl_err_presets: 'Erreur de chargement.',
+            lbl_loading_vinyls: 'Chargement des vinyles...',
+            lbl_no_vinyls: 'Aucun vinyle.',
+            lbl_offline_vinyls: 'Hors ligne — vinyles non en cache.',
+            lbl_err_vinyls: 'Erreur de chargement.',
+            lbl_unnamed: 'Sans nom',
+            lbl_unknown: 'Inconnu',
+            lbl_by_user: 'par {user}',
+            btn_delete_title: 'Supprimer',
+            confirm_delete_vinyl: 'Voulez-vous vraiment supprimer ce vinyle ?',
+            vinyl_btn_gen: 'GÉN',
+            vinyl_btn_jodel_gen: 'JODEL GÉN',
+            vinyl_btn_jodel_play: 'JODEL PLAY',
+            vinyl_btn_play: 'LIRE',
+            vinyl_btn_load: 'CHARGER',
+            vinyl_btn_save: 'SAUVER',
+            btn_fullscreen_close: 'Fermer plein écran',
+            modal_info_title: 'PROJET // SOUND OF LANDSCAPE',
+            modal_info_p1: 'transforme les panoramas alpins et profils topographiques en paysages sonores synthétiques et vocaux.',
+            modal_info_p2_title: 'Synthèse vocale Chimera Jodel :',
+            modal_info_p2: 'Le moteur Rust/WebAssembly calcule des transitions de registre entre voix de poitrine et fausset jodel (morphing M↔F, intensité et vue anatomique [ VOX ]).',
+            modal_info_p3_title: 'Matériel & Export :',
+            modal_info_p3: 'Contrôle Web-MIDI (compatible Teenage Engineering K.O. II) et export WAV/MIDI inclus.',
+            btn_app_offline: 'APP & CACHE HORS LIGNE',
+            modal_contact_title: 'CONTACT // INITIATEUR',
+            modal_contact_location: 'Lucerne, Suisse',
+            modal_contact_desc: 'Application Web Audio expérimentale de sonification topographique.',
+            modal_pwa_title: 'APP // INSTALLATION & HORS LIGNE',
+            pwa_mode: 'MODE',
+            pwa_mode_app: 'INSTALLÉE (APP)',
+            pwa_mode_tab: 'ONGLET',
+            pwa_sw: 'SERVICE WORKER',
+            pwa_sw_active: 'ACTIF (HORS LIGNE)',
+            pwa_sw_init: 'INITIALISATION...',
+            pwa_sw_unsupported: 'NON SUPPORTÉ',
+            pwa_net: 'RÉSEAU',
+            pwa_net_online: 'EN LIGNE',
+            pwa_net_offline: 'HORS LIGNE',
+            pwa_install_desc: 'Installez Sound of Landscape comme application autonome avec le moteur Chimera en cache.',
+            pwa_btn_install_now: 'INSTALLER L’APP MAINTENANT',
+            pwa_manual_install: 'INSTALLATION MANUELLE',
+            pwa_installed_msg: 'Application en mode autonome — moteur audio local actif.',
+            pwa_offline_hdr: 'STOCKAGE HORS LIGNE // PACK PANORAMA',
+            pwa_check_status: 'VÉRIFIER',
+            pwa_btn_prefetch: 'SAUVER TOUS LES PANORAMAS HORS LIGNE',
+            pwa_btn_prefetching: 'TÉLÉCHARGEMENT...',
+            pwa_btn_clear: 'VIDER LE CACHE',
+            err_offline_write: 'Mode hors ligne : {action} nécessite une connexion Internet.',
+            err_midi_unsupported: "L'API Web MIDI n'est pas prise en charge par ce navigateur.",
+            err_relief_query: 'Erreur de requête relief : '
+        },
+        it: {
+            sprache: 'Lingua:',
+            ausschnitt: 'Vista:',
+            schweiz: 'Svizzera',
+            europa: 'Europa',
+            welt: 'Mondo',
+            nav_gps: 'GPS',
+            nav_profiles: 'PROFILI',
+            nav_rec: 'REC',
+            nav_synth: 'SYNTH',
+            btn_install_short: 'APP',
+            btn_install_full: 'INSTALLA APP',
+            btn_install_tooltip: 'Installa come app offline',
+            btn_info_title: 'Info progetto',
+            btn_admin_title: 'Dashboard Admin',
+            btn_user_title: 'Cambia nome',
+            lbl_guest: 'Ospite',
+            status_ready: 'STATO: PRONTO // CHIMERA JODEL',
+            status_offline: 'STATO: OFFLINE // MOTORE LOCALE PRONTO',
+            badge_offline: 'OFFLINE // CACHE',
+            badge_app: 'MODO APP',
+            lbl_standorte: 'LUOGHI',
+            lbl_archive: 'ARCHIVIO',
+            lbl_standorte_count: '{n} LUOGHI',
+            lbl_presets_count: '{n} PRESET',
+            lbl_profiles_count: '{n} PROFILI',
+            btn_vinyl_sonification: 'SONIFICAZIONE VINILE',
+            btn_relief_scan: 'SCANNER RILIEVO',
+            btn_klang_profile: 'PROFILI SONORI',
+            btn_projekt_info: 'PROGETTO // INFO',
+            btn_kontakt: 'CONTATTO',
+            lbl_elevation_cutoff: 'FILTRO ALTITUDINE',
+            lbl_elev_all: 'TUTTI',
+            lbl_elev_0m: '0M (TUTTI)',
+            lbl_key_scale: 'FILTRO SCALA',
+            lbl_all: 'TUTTI',
+            hdr_carousel: 'FOTO ACQUISITE & DATI ORIZZONTE',
+            lbl_loading_panoramas: 'CARICAMENTO ARCHIVIO...',
+            lbl_none_panoramas: 'NESSUN PANORAMA PER QUESTO FILTRO',
+            lbl_no_image: 'NESSUNA IMMAGINE',
+            btn_export_wav: 'Esporta WAV',
+            btn_export_mid: 'Esporta MIDI',
+            btn_close_detail: 'Chiudi',
+            btn_impressum: '[ NOTE LEGALI ]',
+            btn_datenschutz: '[ PRIVACY ]',
+            btn_impressum_plain: 'NOTE LEGALI',
+            btn_datenschutz_plain: 'PRIVACY',
+            ph_search_profiles: 'CERCA (TITOLO / LUOGO / CAMERA)...',
+            sort_id: 'ORDINA: ID',
+            sort_titel: 'ORDINA: TITOLO',
+            sort_datum: 'ORDINA: DATA',
+            sort_elevation: 'ORDINA: ALTITUDINE',
+            lbl_active_profile: 'PROFILO ATTIVO',
+            hdr_no_profile: 'NESSUN PROFILO SELEZIONATO',
+            desc_no_profile: 'SCEGLI UN PANORAMA DALLA LISTA O DALLA MAPPA',
+            btn_audition: 'ASCOLTA',
+            btn_stop_audio: 'STOP',
+            btn_load_to_synth: 'CARICA IN SYNTH',
+            btn_play: '▶ PLAY',
+            btn_synth: 'SYNTH',
+            lbl_profiles_loading: 'CARICAMENTO PROFILI...',
+            lbl_profiles_none: 'NESSUN PROFILO TROVATO',
+            btn_new_scan: 'NUOVA SCANSIONE (+)',
+            btn_rec_dub: 'REC DUB',
+            btn_connect_midi: '[ CONNETTI MIDI ]',
+            btn_midi_active: '[ MIDI ATTIVO ]',
+            hdr_no_pano_loaded: 'NESSUN PANORAMA CARICATO',
+            desc_no_pano_loaded: 'Seleziona un panorama nei Profili o sulla mappa GPS.',
+            btn_open_profiles: 'APRI PROFILI',
+            btn_open_gps: 'MAPPA GPS',
+            btn_relief_scan_short: 'SCANSIONE',
+            lbl_community_presets: 'Preset della Community',
+            lbl_no_presets: 'Nessun preset salvato.',
+            lbl_offline_presets: 'Offline — preset non in cache.',
+            lbl_by_user: 'di {user}',
+            btn_app_offline: 'APP & CACHE OFFLINE',
+            modal_pwa_title: 'APP // INSTALLAZIONE & OFFLINE',
+            pwa_btn_install_now: 'INSTALLA APP ORA',
+            pwa_btn_prefetch: 'SALVA TUTTI I PANORAMI OFFLINE',
+            pwa_btn_clear: 'SVUOTA CACHE',
+            err_offline_write: 'Modalità offline: {action} richiede una connessione Internet.',
+            err_relief_query: 'Errore rilievo: '
+        },
+        es: {
+            sprache: 'Idioma:',
+            ausschnitt: 'Vista:',
+            schweiz: 'Suiza',
+            europa: 'Europa',
+            welt: 'Mundo',
+            nav_gps: 'GPS',
+            nav_profiles: 'PERFILES',
+            nav_rec: 'REC',
+            nav_synth: 'SYNTH',
+            btn_install_short: 'APP',
+            btn_install_full: 'INSTALAR APP',
+            btn_install_tooltip: 'Instalar como app sin conexión',
+            btn_info_title: 'Info del proyecto',
+            btn_admin_title: 'Panel Admin',
+            btn_user_title: 'Cambiar nombre',
+            lbl_guest: 'Invitado',
+            status_ready: 'ESTADO: LISTO // CHIMERA JODEL',
+            status_offline: 'ESTADO: SIN CONEXIÓN // MOTOR LOCAL LISTO',
+            badge_offline: 'OFFLINE // CACHÉ',
+            badge_app: 'MODO APP',
+            lbl_standorte: 'LUGARES',
+            lbl_archive: 'ARCHIVO',
+            lbl_standorte_count: '{n} LUGARES',
+            lbl_presets_count: '{n} PRESETS',
+            lbl_profiles_count: '{n} PERFILES',
+            btn_vinyl_sonification: 'SONIFICACIÓN VINILO',
+            btn_relief_scan: 'ESCÁNER RELIEVE',
+            btn_klang_profile: 'PERFILES SONOROS',
+            btn_projekt_info: 'PROYECTO // INFO',
+            btn_kontakt: 'CONTACTO',
+            lbl_elevation_cutoff: 'FILTRO ELEVACIÓN',
+            lbl_elev_all: 'TODOS',
+            lbl_elev_0m: '0M (TODOS)',
+            lbl_key_scale: 'FILTRO ESCALA',
+            lbl_all: 'TODOS',
+            hdr_carousel: 'FOTOS & DATOS DE HORIZONTE',
+            lbl_loading_panoramas: 'CARGANDO PANORAMAS...',
+            lbl_none_panoramas: 'SIN PANORAMAS PARA ESTE FILTRO',
+            lbl_no_image: 'SIN IMAGEN',
+            btn_export_wav: 'Exportar WAV',
+            btn_export_mid: 'Exportar MIDI',
+            btn_close_detail: 'Cerrar',
+            btn_impressum: '[ AVISO LEGAL ]',
+            btn_datenschutz: '[ PRIVACIDAD ]',
+            btn_impressum_plain: 'AVISO LEGAL',
+            btn_datenschutz_plain: 'PRIVACIDAD',
+            ph_search_profiles: 'BUSCAR (TÍTULO / LUGAR / CÁMARA)...',
+            sort_id: 'ORDEN: ID',
+            sort_titel: 'ORDEN: TÍTULO',
+            sort_datum: 'ORDEN: FECHA',
+            sort_elevation: 'ORDEN: ALTURA',
+            lbl_active_profile: 'PERFIL ACTIVO',
+            hdr_no_profile: 'NINGÚN PERFIL SELECCIONADO',
+            desc_no_profile: 'ELIGE UN PANORAMA DE LA LISTA O DEL MAPA',
+            btn_audition: 'ESCUCHAR',
+            btn_stop_audio: 'PARAR',
+            btn_load_to_synth: 'CARGAR EN SYNTH',
+            btn_play: '▶ PLAY',
+            btn_synth: 'SYNTH',
+            lbl_profiles_loading: 'CARGANDO PERFILES...',
+            lbl_profiles_none: 'NO SE ENCONTRARON PERFILES',
+            btn_new_scan: 'NUEVO ESCANEO (+)',
+            btn_connect_midi: '[ CONECTAR MIDI ]',
+            btn_midi_active: '[ MIDI ACTIVO ]',
+            hdr_no_pano_loaded: 'NINGÚN PANORAMA CARGADO',
+            desc_no_pano_loaded: 'Selecciona un panorama en Perfiles o en el mapa GPS.',
+            btn_open_profiles: 'ABRIR PERFILES',
+            btn_open_gps: 'MAPA GPS',
+            btn_relief_scan_short: 'ESCANEAR',
+            lbl_community_presets: 'Presets de la Comunidad',
+            lbl_no_presets: 'Aún no hay presets.',
+            lbl_offline_presets: 'Sin conexión — presets no guardados en caché.',
+            lbl_by_user: 'de {user}',
+            btn_app_offline: 'APP & CACHÉ OFFLINE',
+            modal_pwa_title: 'APP // INSTALACIÓN & OFFLINE',
+            pwa_btn_install_now: 'INSTALAR APP AHORA',
+            pwa_btn_prefetch: 'GUARDAR PANORAMAS SIN CONEXIÓN',
+            pwa_btn_clear: 'VACIAR CACHÉ',
+            err_offline_write: 'Modo sin conexión: {action} requiere conexión a Internet.',
+            err_relief_query: 'Error al consultar relieve: '
+        },
+        uk: {
+            sprache: 'Мова:',
+            ausschnitt: 'Вигляд:',
+            schweiz: 'Швейцарія',
+            europa: 'Європа',
+            welt: 'Світ',
+            nav_gps: 'GPS',
+            nav_profiles: 'ПРОФІЛІ',
+            nav_rec: 'REC',
+            nav_synth: 'SYNTH',
+            btn_install_short: 'APP',
+            btn_install_full: 'ВСТАНОВИТИ',
+            btn_install_tooltip: 'Встановити як офлайн-додаток',
+            btn_info_title: 'Про проєкт',
+            btn_admin_title: 'Адмін-панель',
+            btn_user_title: 'Змінити ім’я',
+            lbl_guest: 'Гість',
+            status_ready: 'СТАТУС: ГОТОВО // CHIMERA JODEL',
+            status_offline: 'СТАТУС: ОФЛАЙН // ЛОКАЛЬНИЙ РУШІЙ',
+            badge_offline: 'ОФЛАЙН // КЕШ',
+            badge_app: 'РЕЖИМ APP',
+            lbl_standorte: 'ЛОКАЦІЇ',
+            lbl_archive: 'АРХІВ',
+            lbl_standorte_count: '{n} ЛОКАЦІЙ',
+            lbl_presets_count: '{n} ПРЕСЕТІВ',
+            lbl_profiles_count: '{n} ПРОФІЛІВ',
+            btn_vinyl_sonification: 'ВІНІЛ СОНИФІКАЦІЯ',
+            btn_relief_scan: 'СКАНЕР РЕЛЬЄФУ',
+            btn_klang_profile: 'ЗВУКОВІ ПРОФІЛІ',
+            btn_projekt_info: 'ПРОЄКТ // ІНФО',
+            btn_kontakt: 'КОНТАКТ',
+            lbl_elevation_cutoff: 'ФІЛЬТР ВИСОТИ',
+            lbl_elev_all: 'УСІ',
+            lbl_elev_0m: '0M (УСІ)',
+            lbl_key_scale: 'ФІЛЬТР ГАМИ',
+            lbl_all: 'УСІ',
+            hdr_carousel: 'ЗНЯТІ ФОТО ТА ДАНІ ГОРИЗОНТУ',
+            lbl_loading_panoramas: 'ЗАВАНТАЖЕННЯ ПАНОРАМ...',
+            lbl_none_panoramas: 'НЕМАЄ ПАНОРАМ ДЛЯ ФІЛЬТРУ',
+            btn_export_wav: 'Експорт WAV',
+            btn_export_mid: 'Експорт MIDI',
+            btn_close_detail: 'Закрити',
+            btn_impressum: '[ ІМПРЕСУМ ]',
+            btn_datenschutz: '[ КОНФІДЕНЦІЙНІСТЬ ]',
+            ph_search_profiles: 'ПОШУК (НАЗВА / МІСЦЕ / КАМЕРА)...',
+            btn_audition: 'ПРОСЛУХАТИ',
+            btn_stop_audio: 'СТОП',
+            btn_load_to_synth: 'У СИНТЕЗАТОР',
+            btn_play: '▶ PLAY',
+            btn_synth: 'SYNTH',
+            hdr_no_pano_loaded: 'ПАНОРАМА НЕ ВИБРАНА',
+            desc_no_pano_loaded: 'Виберіть панораму в профілях або на карті GPS.',
+            btn_open_profiles: 'ВІДКРИТИ ПРОФІЛІ',
+            btn_open_gps: 'КАРТА GPS',
+            lbl_community_presets: 'Пресети спільноти',
+            lbl_no_presets: 'Пресетів ще немає.',
+            lbl_by_user: 'від {user}',
+            btn_app_offline: 'APP ТА ОФЛАЙН-КЕШ',
+            modal_pwa_title: 'APP // ВСТАНОВЛЕННЯ ТА ОФЛАЙН',
+            pwa_btn_install_now: 'ВСТАНОВИТИ ДОДАТОК',
+            pwa_btn_prefetch: 'ЗБЕРЕГТИ ВСІ ПАНОРАМИ ОФЛАЙН',
+            pwa_btn_clear: 'ОЧИСТИТИ КЕШ',
+            err_offline_write: 'Офлайн-режим: {action} потребує підключення до Інтернету.'
+        },
+        ru: {
+            sprache: 'Язык:',
+            ausschnitt: 'Обзор:',
+            schweiz: 'Швейцария',
+            europa: 'Европа',
+            welt: 'Мир',
+            nav_gps: 'GPS',
+            nav_profiles: 'ПРОФИЛИ',
+            nav_rec: 'REC',
+            nav_synth: 'SYNTH',
+            btn_install_short: 'APP',
+            btn_install_full: 'УСТАНОВИТЬ',
+            btn_install_tooltip: 'Установить как офлайн-приложение',
+            btn_info_title: 'О проекте',
+            btn_admin_title: 'Админ-панель',
+            btn_user_title: 'Изменить имя',
+            lbl_guest: 'Гость',
+            status_ready: 'СТАТУС: ГОТОВО // CHIMERA JODEL',
+            status_offline: 'СТАТУС: ОФЛАЙН // ЛОКАЛЬНЫЙ ДВИЖОК',
+            badge_offline: 'ОФЛАЙН // КЭШ',
+            badge_app: 'РЕЖИМ APP',
+            lbl_standorte: 'ТОЧКИ',
+            lbl_archive: 'АРХИВ',
+            lbl_standorte_count: '{n} ТОЧЕК',
+            lbl_presets_count: '{n} ПРЕСЕТОВ',
+            lbl_profiles_count: '{n} ПРОФИЛЕЙ',
+            btn_vinyl_sonification: 'ВИНИЛ СОНИФИКАЦИЯ',
+            btn_relief_scan: 'СКАНЕР РЕЛЬЕФА',
+            btn_klang_profile: 'ЗВУКОВЫЕ ПРОФИЛИ',
+            btn_projekt_info: 'ПРОЕКТ // ИНФО',
+            btn_kontakt: 'КОНТАКТ',
+            lbl_elevation_cutoff: 'ФИЛЬТР ВЫСОТЫ',
+            lbl_elev_all: 'ВСЕ',
+            lbl_elev_0m: '0M (ВСЕ)',
+            lbl_key_scale: 'ФИЛЬТР ГАММЫ',
+            lbl_all: 'ВСЕ',
+            hdr_carousel: 'ФОТО И ДАННЫЕ ГОРИЗОНТА',
+            lbl_loading_panoramas: 'ЗАГРУЗКА ПАНОРАМ...',
+            lbl_none_panoramas: 'НЕТ ПАНОРАМ ДЛЯ ФИЛЬТРА',
+            btn_export_wav: 'Экспорт WAV',
+            btn_export_mid: 'Экспорт MIDI',
+            btn_close_detail: 'Закрыть',
+            btn_impressum: '[ ВЫХОДНЫЕ ДАННЫЕ ]',
+            btn_datenschutz: '[ КОНФИДЕНЦИАЛЬНОСТЬ ]',
+            ph_search_profiles: 'ПОИСК (НАЗВАНИЕ / МЕСТО / КАМЕРА)...',
+            btn_audition: 'ПРОСЛУШАТЬ',
+            btn_stop_audio: 'СТОП',
+            btn_load_to_synth: 'В СИНТЕЗАТОР',
+            btn_play: '▶ PLAY',
+            btn_synth: 'SYNTH',
+            hdr_no_pano_loaded: 'ПАНОРАМА НЕ ВЫБРАНА',
+            desc_no_pano_loaded: 'Выберите панораму в профилях или на карте GPS.',
+            btn_open_profiles: 'ОТКРЫТЬ ПРОФИЛИ',
+            btn_open_gps: 'КАРТА GPS',
+            lbl_community_presets: 'Пресеты сообщества',
+            lbl_no_presets: 'Пресетов пока нет.',
+            lbl_by_user: 'от {user}',
+            btn_app_offline: 'APP И ОФЛАЙН-КЭШ',
+            modal_pwa_title: 'APP // УСТАНОВКА И ОФЛАЙН',
+            pwa_btn_install_now: 'УСТАНОВИТЬ ПРИЛОЖЕНИЕ',
+            pwa_btn_prefetch: 'СОХРАНИТЬ ВСЕ ПАНОРАМЫ ОФЛАЙН',
+            pwa_btn_clear: 'ОЧИСТИТЬ КЭШ',
+            err_offline_write: 'Офлайн-режим: {action} требует подключения к Интернету.'
         }
-    });
+    };
 
-    rows.forEach(row => {
-        const key = row && row.key_name;
-        if (!key) return;
+    root.text = root.text || {};
+    var text = root.text;
 
-        supportedLangs.forEach(lang => {
-            if (row[lang] !== undefined && row[lang] !== null) {
-                window.text[lang][key] = row[lang];
-            }
+    function seedBuiltinTranslations() {
+        SUPPORTED_LANGS.forEach((lang) => {
+            root.text[lang] = Object.assign(
+                {},
+                BUILTIN_TRANSLATIONS.en || {},
+                BUILTIN_TRANSLATIONS.de || {},
+                BUILTIN_TRANSLATIONS[lang] || {},
+                root.text[lang] || {}
+            );
         });
-    });
-
-    if (typeof window.changeLanguage === 'function') {
-        window.changeLanguage(window.currentLang || 'de');
     }
-    return true;
-}
 
-/**
- * Lädt alle Übersetzungen asynchron aus der Supabase REST API
- * und fällt im Offline-Fall auf localStorage zurück.
- */
-window.loadTranslations = async function() {
-    const sbUrl = (typeof SUPABASE_URL !== 'undefined') ? SUPABASE_URL : (window.SUPABASE_URL || "https://hdwbfkukcmrddrkrghiy.supabase.co");
-    const sbKey = (typeof SUPABASE_ANON_KEY !== 'undefined') ? SUPABASE_ANON_KEY : (window.SUPABASE_ANON_KEY || "sb_publishable_rUM-8j5OTgPsKH3XtbD0VQ_cCFM39SO");
+    seedBuiltinTranslations();
 
     try {
-        const url = `${sbUrl}/rest/v1/translations?select=*`;
-        const res = await fetch(url, {
-            method: 'GET',
-            headers: {
-                "apikey": sbKey,
-                "Authorization": `Bearer ${sbKey}`
-            }
-        });
+        const savedLang = typeof localStorage !== 'undefined' ? localStorage.getItem(SAVED_LANG_KEY) : null;
+        if (savedLang && SUPPORTED_LANGS.includes(savedLang)) {
+            root.currentLang = savedLang;
+        }
+    } catch (_) {}
 
-        if (!res.ok) {
-            throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    function interpolate(str, vars) {
+        if (typeof str !== 'string' || !vars || typeof vars !== 'object') return str;
+        let out = str;
+        Object.keys(vars).forEach((k) => {
+            out = out.replace(new RegExp(`\\{${k}\\}`, 'g'), String(vars[k]));
+        });
+        return out;
+    }
+
+    root.solT = function (key, fallback, vars) {
+        const lang = (root.currentLang && SUPPORTED_LANGS.includes(root.currentLang)) ? root.currentLang : 'de';
+        const dict = (root.text && root.text[lang]) || {};
+        let raw = dict[key];
+        if (raw === undefined || raw === null || String(raw).trim() === '') {
+            const biLang = BUILTIN_TRANSLATIONS[lang] && BUILTIN_TRANSLATIONS[lang][key];
+            const biEn = BUILTIN_TRANSLATIONS.en && BUILTIN_TRANSLATIONS.en[key];
+            const biDe = BUILTIN_TRANSLATIONS.de && BUILTIN_TRANSLATIONS.de[key];
+            raw = (biLang !== undefined && biLang !== '') ? biLang
+                : (biEn !== undefined && biEn !== '' && lang !== 'de') ? biEn
+                : (biDe !== undefined && biDe !== '') ? biDe
+                : fallback;
+        }
+        if (raw === undefined || raw === null || raw === '') raw = fallback || key;
+        return interpolate(String(raw), vars);
+    };
+
+    root.applyDeclarativeTranslations = function (lang) {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+        const active = (lang && SUPPORTED_LANGS.includes(lang)) ? lang : (root.currentLang || 'de');
+        root.currentLang = active;
+
+        if (document.documentElement) {
+            document.documentElement.lang = active;
+        }
+        const langSelect = document.getElementById('langSelect');
+        if (langSelect && langSelect.value !== active) {
+            langSelect.value = active;
         }
 
-        const rows = await res.json();
-        try {
-            localStorage.setItem(OFFLINE_TRANSLATIONS_KEY, JSON.stringify(rows));
-        } catch (_) {}
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+            const key = el.getAttribute('data-i18n');
+            if (!key) return;
+            const val = root.solT(key, el.textContent);
+            if (val !== undefined && val !== null) el.textContent = val;
+        });
+        document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+            const key = el.getAttribute('data-i18n-placeholder');
+            if (!key) return;
+            const val = root.solT(key, el.getAttribute('placeholder') || '');
+            if (val) el.setAttribute('placeholder', val);
+        });
+        document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+            const key = el.getAttribute('data-i18n-title');
+            if (!key) return;
+            const val = root.solT(key, el.getAttribute('title') || '');
+            if (val) el.setAttribute('title', val);
+        });
+        document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+            const key = el.getAttribute('data-i18n-aria');
+            if (!key) return;
+            const val = root.solT(key, el.getAttribute('aria-label') || '');
+            if (val) el.setAttribute('aria-label', val);
+        });
+    };
 
-        applyTranslationRows(rows);
-        return window.text;
-    } catch (err) {
-        try {
-            const cachedRaw = localStorage.getItem(OFFLINE_TRANSLATIONS_KEY);
-            if (cachedRaw) {
-                const cachedRows = JSON.parse(cachedRaw);
-                if (applyTranslationRows(cachedRows)) {
-                    console.info("[Offline] Übersetzungen aus lokalem Cache geladen.");
-                    return window.text;
+    function applyTranslationRows(rows) {
+        if (!Array.isArray(rows) || rows.length === 0) return false;
+
+        seedBuiltinTranslations();
+
+        rows.forEach((row) => {
+            const key = row && row.key_name;
+            if (!key) return;
+
+            SUPPORTED_LANGS.forEach((lang) => {
+                const cell = row[lang];
+                if (cell !== undefined && cell !== null && String(cell).trim() !== '') {
+                    root.text[lang][key] = String(cell);
                 }
-            }
-        } catch (_) {}
-        console.error("Fehler beim Laden der Übersetzungen aus Supabase:", err);
-        return window.text;
-    }
-};
+            });
+        });
 
-// Asynchrones Laden direkt beim Skript-Parsing anstoßen
-window.translationsPromise = window.loadTranslations();
+        if (typeof root.changeLanguage === 'function') {
+            root.changeLanguage(root.currentLang || 'de');
+        } else {
+            root.applyDeclarativeTranslations(root.currentLang || 'de');
+        }
+        return true;
+    }
+
+    /**
+     * Lädt alle Übersetzungen aus der Supabase REST API (Tabelle `translations`)
+     * und fällt im Offline-Fall auf localStorage bzw. BUILTIN_TRANSLATIONS zurück.
+     */
+    root.loadTranslations = async function () {
+        const sbUrl = (typeof SUPABASE_URL !== 'undefined') ? SUPABASE_URL : (root.SUPABASE_URL || 'https://hdwbfkukcmrddrkrghiy.supabase.co');
+        const sbKey = (typeof SUPABASE_ANON_KEY !== 'undefined') ? SUPABASE_ANON_KEY : (root.SUPABASE_ANON_KEY || 'sb_publishable_rUM-8j5OTgPsKH3XtbD0VQ_cCFM39SO');
+
+        try {
+            const url = `${sbUrl}/rest/v1/translations?select=*`;
+            const res = await fetch(url, {
+                method: 'GET',
+                headers: {
+                    apikey: sbKey,
+                    Authorization: `Bearer ${sbKey}`
+                }
+            });
+
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+            }
+
+            const rows = await res.json();
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem(OFFLINE_TRANSLATIONS_KEY, JSON.stringify(rows));
+                }
+            } catch (_) {}
+
+            applyTranslationRows(rows);
+            return root.text;
+        } catch (err) {
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    const cachedRaw = localStorage.getItem(OFFLINE_TRANSLATIONS_KEY);
+                    if (cachedRaw) {
+                        const cachedRows = JSON.parse(cachedRaw);
+                        if (applyTranslationRows(cachedRows)) {
+                            console.info('[Offline] Übersetzungen aus lokalem Cache geladen.');
+                            return root.text;
+                        }
+                    }
+                }
+            } catch (_) {}
+            seedBuiltinTranslations();
+            if (typeof root.changeLanguage === 'function') {
+                root.changeLanguage(root.currentLang || 'de');
+            } else {
+                root.applyDeclarativeTranslations(root.currentLang || 'de');
+            }
+            console.error('Fehler beim Laden der Übersetzungen aus Supabase:', err);
+            return root.text;
+        }
+    };
+
+    root.BUILTIN_TRANSLATIONS = BUILTIN_TRANSLATIONS;
+    root.SUPPORTED_LANGS = SUPPORTED_LANGS;
+
+    // Asynchrones Laden direkt beim Skript-Parsing anstoßen
+    root.translationsPromise = root.loadTranslations();
+})(typeof window !== 'undefined' ? window : globalThis);

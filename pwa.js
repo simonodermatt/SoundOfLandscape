@@ -10,6 +10,10 @@
     let swRegistration = null;
     let isPrefetching = false;
 
+    function pwaT(key, fallback, vars) {
+        return (typeof root.solT === 'function') ? root.solT(key, fallback, vars) : fallback;
+    }
+
     function isStandaloneMode() {
         try {
             if (root.matchMedia && root.matchMedia(STANDALONE_QUERY).matches) return true;
@@ -40,10 +44,10 @@
 
         if (badge) {
             if (!online) {
-                badge.textContent = 'OFFLINE // CACHE';
+                badge.textContent = pwaT('badge_offline', 'OFFLINE // CACHE');
                 badge.className = 'inline-flex items-center px-1.5 py-0.5 text-[9px] font-bold uppercase border border-tertiary text-tertiary bg-tertiary/15 shrink-0';
             } else if (standalone) {
-                badge.textContent = 'APP MODUS';
+                badge.textContent = pwaT('badge_app', 'APP MODUS');
                 badge.className = 'inline-flex items-center px-1.5 py-0.5 text-[9px] font-bold uppercase border border-secondary/60 text-secondary bg-cavity-black shrink-0';
             } else {
                 badge.className = 'hidden';
@@ -52,16 +56,18 @@
 
         if (statusEl) {
             const currentText = (statusEl.textContent || '').trim();
-            if (!online && (currentText === '' || currentText.startsWith('STATUS: READY') || currentText.startsWith('STATUS: OFFLINE'))) {
-                statusEl.textContent = 'STATUS: OFFLINE // LOKALE ENGINE BEREIT';
-            } else if (online && currentText.startsWith('STATUS: OFFLINE')) {
-                statusEl.textContent = 'STATUS: READY // CHIMERA JODEL';
+            const readyTxt = pwaT('status_ready', 'STATUS: READY // CHIMERA JODEL');
+            const offlineTxt = pwaT('status_offline', 'STATUS: OFFLINE // LOKALE ENGINE BEREIT');
+            if (!online && (currentText === '' || currentText.startsWith('STATUS:') || currentText.startsWith('STATUT:') || currentText.startsWith('STATO:') || currentText.startsWith('ESTADO:') || currentText.startsWith('СТАТУС:'))) {
+                statusEl.textContent = offlineTxt;
+            } else if (online && (currentText === '' || currentText === offlineTxt || currentText.startsWith('STATUS: READY') || currentText.startsWith('STATUT: PRÊT') || currentText.startsWith('STATO: PRONTO') || currentText.startsWith('ESTADO: LISTO') || currentText.startsWith('СТАТУС: ГОТОВО') || currentText.startsWith('STATUS: OFFLINE'))) {
+                statusEl.textContent = readyTxt;
             }
         }
 
         const modalNet = document.getElementById('pwa-stat-network');
         if (modalNet) {
-            modalNet.textContent = online ? 'ONLINE' : 'OFFLINE';
+            modalNet.textContent = online ? pwaT('pwa_net_online', 'ONLINE') : pwaT('pwa_net_offline', 'OFFLINE');
             modalNet.className = online
                 ? 'font-bold text-secondary'
                 : 'font-bold text-tertiary';
@@ -97,11 +103,11 @@
         if (deferredPrompt) {
             btn.classList.remove('bg-cavity-black', 'text-primary-container', 'border-primary-container/70');
             btn.classList.add('bg-primary-container', 'text-cavity-black', 'border-cavity-black', 'shadow-[0_0_8px_rgba(255,102,0,0.45)]');
-            btn.title = 'Jetzt als eigenständige App installieren (Offline-fähig)';
+            btn.title = pwaT('btn_install_tooltip', 'Jetzt als eigenständige App installieren (Offline-fähig)');
         } else {
             btn.classList.remove('bg-primary-container', 'text-cavity-black', 'border-cavity-black', 'shadow-[0_0_8px_rgba(255,102,0,0.45)]');
             btn.classList.add('bg-cavity-black', 'text-primary-container', 'border-primary-container/70');
-            btn.title = 'App installieren & Offline-Paket verwalten';
+            btn.title = pwaT('btn_install_tooltip', 'App installieren & Offline-Paket verwalten');
         }
     }
 
@@ -111,7 +117,7 @@
 
         const modeEl = document.getElementById('pwa-stat-mode');
         if (modeEl) {
-            modeEl.textContent = standalone ? 'INSTALLIERT (APP)' : 'BROWSER-TAB';
+            modeEl.textContent = standalone ? pwaT('pwa_mode_app', 'INSTALLIERT (APP)') : pwaT('pwa_mode_tab', 'BROWSER-TAB');
             modeEl.className = standalone ? 'font-bold text-primary-container' : 'font-bold text-text-chalk';
         }
 
@@ -119,7 +125,9 @@
         if (swEl) {
             const hasController = Boolean(root.navigator && root.navigator.serviceWorker && root.navigator.serviceWorker.controller);
             const isActive = hasController || Boolean(swRegistration && swRegistration.active);
-            swEl.textContent = isActive ? 'AKTIV (OFFLINE BEREIT)' : (('serviceWorker' in root.navigator) ? 'INITIALISIERT...' : 'NICHT UNTERSTÜTZT');
+            swEl.textContent = isActive
+                ? pwaT('pwa_sw_active', 'AKTIV (OFFLINE BEREIT)')
+                : (('serviceWorker' in root.navigator) ? pwaT('pwa_sw_init', 'INITIALISIERT...') : pwaT('pwa_sw_unsupported', 'NICHT UNTERSTÜTZT'));
             swEl.className = isActive ? 'font-bold text-secondary' : 'font-bold text-text-dim';
         }
 
@@ -144,13 +152,13 @@
 
                 if (guideTextEl) {
                     if (plat.isIOS) {
-                        guideTextEl.innerHTML = '<strong>iPhone / iPad (Safari):</strong> Tippe in der Safari-Leiste auf <strong>Teilen (□↑)</strong> und wähle <strong>„Zum Home-Bildschirm“</strong>.';
+                        guideTextEl.textContent = pwaT('pwa_guide_ios', 'iPhone / iPad (Safari): Tippe in der Safari-Leiste auf Teilen (□↑) und wähle „Zum Home-Bildschirm“.');
                     } else if (plat.isAndroid) {
-                        guideTextEl.innerHTML = '<strong>Android (Chrome / Edge):</strong> Tippe oben rechts auf das Browser-Menü (<strong>⋮</strong>) und wähle <strong>„App installieren“</strong> bzw. <strong>„Zum Startbildschirm hinzufügen“</strong>.';
+                        guideTextEl.textContent = pwaT('pwa_guide_android', 'Android (Chrome / Edge): Tippe oben rechts auf das Browser-Menü (⋮) und wähle „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.');
                     } else if (plat.isEdge) {
-                        guideTextEl.innerHTML = '<strong>Microsoft Edge (Desktop):</strong> Klicke rechts in der Adressleiste auf das <strong>App-Symbol (⊞+)</strong> oder über <strong>··· → Apps → „Diese Site als App installieren“</strong>.';
+                        guideTextEl.textContent = pwaT('pwa_guide_edge', 'Microsoft Edge (Desktop): Klicke rechts in der Adressleiste auf das App-Symbol (⊞+) oder über ··· → Apps → „Diese Site als App installieren“.');
                     } else {
-                        guideTextEl.innerHTML = '<strong>Desktop-Browser:</strong> Öffne die Seite in Chrome oder Edge und klicke in der Adressleiste auf das <strong>Installieren-Symbol (⊞+)</strong>. Falls die App schon installiert ist, starte sie direkt über dein Startmenü / Dock.';
+                        guideTextEl.textContent = pwaT('pwa_guide_desktop', 'Desktop-Browser: Öffne die Seite in Chrome oder Edge und klicke in der Adressleiste auf das Installieren-Symbol (⊞+).');
                     }
                 }
             }
@@ -192,12 +200,12 @@
             const res = await sendSwMessage({ type: 'GET_CACHE_STATS' });
             if (res && res.ok && res.stats) {
                 const s = res.stats;
-                if (shellEl) shellEl.textContent = `${s.shellCount} Shell + ${s.runtimeCount} CDN`;
-                if (dataEl) dataEl.textContent = `${s.datenCount} Medien/Konturen (${s.apiCount} API)`;
-                if (tilesEl) tilesEl.textContent = `${s.tileCount} Kacheln`;
+                if (shellEl) shellEl.textContent = pwaT('pwa_stats_shell', `${s.shellCount} Shell + ${s.runtimeCount} CDN`, { shell: s.shellCount, runtime: s.runtimeCount });
+                if (dataEl) dataEl.textContent = pwaT('pwa_stats_data', `${s.datenCount} Medien/Konturen (${s.apiCount} API)`, { daten: s.datenCount, api: s.apiCount });
+                if (tilesEl) tilesEl.textContent = pwaT('pwa_stats_tiles', `${s.tileCount} Kacheln`, { tiles: s.tileCount });
             }
         } catch (_) {
-            if (shellEl) shellEl.textContent = 'Wartet auf SW...';
+            if (shellEl) shellEl.textContent = pwaT('pwa_stats_waiting', 'Wartet auf SW...');
         }
     }
 
@@ -225,7 +233,7 @@
     async function prefetchAllOfflineData() {
         if (isPrefetching) return;
         if (root.navigator && root.navigator.onLine === false) {
-            alert('Offline-Modus: Zum erstmaligen Laden aller Panoramas wird kurz eine Internetverbindung benötigt.');
+            alert(pwaT('err_offline_prefetch', 'Offline-Modus: Zum erstmaligen Laden aller Panoramas wird kurz eine Internetverbindung benötigt.'));
             return;
         }
 
@@ -238,11 +246,11 @@
         isPrefetching = true;
         if (btn) {
             btn.disabled = true;
-            btn.textContent = 'SICHERE DATEN...';
+            btn.textContent = pwaT('pwa_btn_prefetching', 'SICHERE DATEN...');
         }
         if (barWrap) barWrap.classList.remove('hidden');
         if (barEl) barEl.style.width = '8%';
-        if (statusText) statusText.textContent = `Prüfe ${urls.length} Offline-Ressourcen...`;
+        if (statusText) statusText.textContent = pwaT('pwa_prefetch_checking', `Prüfe ${urls.length} Offline-Ressourcen...`, { total: urls.length });
 
         try {
             const reg = swRegistration || (await root.navigator.serviceWorker.ready);
@@ -263,7 +271,9 @@
 
             if (barEl) barEl.style.width = '100%';
             if (statusText && result) {
-                statusText.textContent = `Fertig: ${result.cached} neu gesichert, ${result.skipped} bereits im Cache${result.failed ? `, ${result.failed} übersprungen` : ''}.`;
+                const baseMsg = pwaT('pwa_prefetch_done', `Fertig: ${result.cached} neu gesichert, ${result.skipped} bereits im Cache`, result);
+                const failMsg = result.failed ? pwaT('pwa_prefetch_done_failed', `, ${result.failed} übersprungen`, result) : '';
+                statusText.textContent = `${baseMsg}${failMsg}.`;
             }
             await refreshCacheStats();
         } catch (err) {
@@ -272,7 +282,7 @@
             isPrefetching = false;
             if (btn) {
                 btn.disabled = Boolean(root.navigator && root.navigator.onLine === false);
-                btn.textContent = 'ALLE PANORAMAS OFFLINE SICHERN';
+                btn.textContent = pwaT('pwa_btn_prefetch', 'ALLE PANORAMAS OFFLINE SICHERN');
             }
         }
     }
@@ -281,7 +291,7 @@
         const statusText = document.getElementById('pwa-prefetch-status');
         try {
             await sendSwMessage({ type: 'CLEAR_DATA_CACHE' });
-            if (statusText) statusText.textContent = 'Medien- und Kachel-Cache wurde geleert.';
+            if (statusText) statusText.textContent = pwaT('pwa_cache_cleared', 'Medien- und Kachel-Cache wurde geleert.');
             await refreshCacheStats();
         } catch (err) {
             if (statusText) statusText.textContent = `Fehler: ${err && err.message ? err.message : 'Leeren fehlgeschlagen.'}`;
@@ -457,6 +467,7 @@
         clearOfflineDataCache,
         refreshCacheStats,
         updateInstallButtonUI,
+        updateModalInstallState,
         updateNetworkTelemetry,
         getDeferredPrompt: () => deferredPrompt,
         setDeferredPromptForTest: (p) => { deferredPrompt = p; updateInstallButtonUI(); updateModalInstallState(); }
