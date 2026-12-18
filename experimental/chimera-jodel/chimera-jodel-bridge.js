@@ -2779,6 +2779,36 @@
                 f0Hz: (leadVoice && leadVoice.f0Hz) || 220,
                 playing: true
             };
+            if (voices[0] && Array.isArray(voices[0].notes) && voices[0].notes.length > 1) {
+                const beatSec = 60 / effectiveBpm;
+                let tAcc = 0;
+                voices[0].notes.forEach((n, stepIdx) => {
+                    if (stepIdx > 0) {
+                        const stTimer = setTimeout(() => {
+                            if (!isPlayingState) return;
+                            activeChoirFaces.forEach((f, vIdx) => {
+                                const vn = voices[vIdx] && voices[vIdx].notes ? voices[vIdx].notes[stepIdx] : null;
+                                if (vn) {
+                                    f.vowel = vn.vowel || f.vowel;
+                                    f.f0Hz = Math.round(440 * Math.pow(2, (vn.midi - 69) / 12) * 10) / 10;
+                                    f.syllableLabel = `/${f.vowel}/ ${vn.isFalsetto ? 'FALSETT' : 'BRUST'}`;
+                                }
+                            });
+                            const leadNote = (voices[voices.length - 1] && voices[voices.length - 1].notes && voices[voices.length - 1].notes[stepIdx]) || n;
+                            if (leadNote) {
+                                currentStepMeta = {
+                                    vowel: leadNote.vowel || currentStepMeta.vowel,
+                                    kind: leadNote.isFalsetto ? 'peak' : 'valley',
+                                    f0Hz: Math.round(440 * Math.pow(2, (leadNote.midi - 69) / 12) * 10) / 10,
+                                    playing: true
+                                };
+                            }
+                        }, tAcc * 1000);
+                        activeUiTimers.push(stTimer);
+                    }
+                    tAcc += (n.beats || 0.5) * beatSec;
+                });
+            }
             if (typeof callbacks.onStep === 'function') {
                 try { callbacks.onStep(seg.index, seg); } catch (_) {}
             }
@@ -3110,6 +3140,95 @@
         };
     }
 
+    const synthTractGeomCache = new Map();
+    let cachedWasmCatalog = null;
+
+    function getTractGeometryCached(femaleMorph, vowel, sampleRate) {
+        if (!mainExports) return null;
+        const sr = sampleRate || currentSampleRate || 48000;
+        const fQuant = Math.max(0, Math.min(20, Math.round((Number.isFinite(femaleMorph) ? femaleMorph : 0.25) * 20)));
+        const vKey = (vowel === 'i' || vowel === 'e' || vowel === 'u' || vowel === 'o' || vowel === 'a') ? vowel : 'o';
+        const cacheKey = `${fQuant}_${vKey}_${sr}`;
+        if (synthTractGeomCache.has(cacheKey)) {
+            return synthTractGeomCache.get(cacheKey);
+        }
+        try {
+            if (!cachedWasmCatalog) {
+                cachedWasmCatalog = callWasm('catalog');
+            }
+            const female = fQuant / 20;
+            const mod = callWasm('model', { body: { female, child: 0 }, sampleRate: sr });
+            let applied = null;
+            try {
+                const baseArtic = (cachedWasmCatalog && cachedWasmCatalog.neutral) ? { ...cachedWasmCatalog.neutral } : {};
+                const vTarget = cachedWasmCatalog && cachedWasmCatalog.vowelTargets && cachedWasmCatalog.vowelTargets.male && cachedWasmCatalog.vowelTargets.male[vKey];
+                const artic = (vTarget && vTarget.artic) ? { ...baseArtic, ...vTarget.artic } : baseArtic;
+                applied = callWasm('apply', { model: mod.model, artic });
+            } finally {
+                try { callWasm('dropModel', { model: mod.model }); } catch (_) {}
+            }
+            if (!mod || !applied) return null;
+            const nPh = mod.nPh || (Array.isArray(applied.phAreas) ? applied.phAreas.length : 18);
+            const nOr = mod.nOr || (Array.isArray(applied.orAreas) ? applied.orAreas.length : 16);
+            const geom = {
+                nPh,
+                nOr,
+                phLen: applied.phLen || 8.5,
+                orLen: applied.orLen || 8.5,
+                phAreas: new Float32Array(applied.phAreas || new Array(nPh).fill(2.2)),
+                orAreas: new Float32Array(applied.orAreas || new Array(nOr).fill(2.4))
+            };
+            synthTractGeomCache.set(cacheKey, geom);
+            return geom;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /**
+     * Erzeugt physikalisch skalierte Druck-/Strömungs-Telemetrie für die Chimera-Anatomie,
+     * wenn kein Echtzeit-AudioWorklet aktiv ist (z.B. HQ-WASM Buffer, Sample-Atlas oder Chor).
+     */
+    function getSynthTelemetryForVoice(femaleMorph = 0.25, vowel = 'o', f0Hz = 0, playing = false, timeSec = 0) {
+        const geom = getTractGeometryCached(femaleMorph, vowel, currentSampleRate);
+        if (!geom) return null;
+        const total = geom.nPh + geom.nOr;
+        const pressureRms = new Float32Array(total);
+        const flow = new Float32Array(total);
+        const phase = (timeSec || 0) * (playing ? 7.5 : 1.8);
+        const pitchFactor = f0Hz > 40 ? Math.min(2.2, Math.max(0.6, f0Hz / 220)) : 1.0;
+
+        for (let i = 0; i < total; i++) {
+            const u = i / Math.max(1, total - 1);
+            if (playing) {
+                const wave = 0.5 + 0.5 * Math.sin(u * Math.PI * (2.2 * pitchFactor) - phase);
+                pressureRms[i] = 280 + wave * 1250;
+                flow[i] = 160 + 180 * (0.5 + 0.5 * Math.cos(u * Math.PI * 1.5 - phase * 1.3));
+            } else {
+                const idleBreath = 0.5 + 0.5 * Math.sin(phase + u * 2.5);
+                pressureRms[i] = 55 + idleBreath * 55;
+                flow[i] = 45 + idleBreath * 35;
+            }
+        }
+
+        return {
+            t: {
+                phAreas: geom.phAreas,
+                orAreas: geom.orAreas,
+                phLen: geom.phLen,
+                orLen: geom.orLen,
+                pressureRms,
+                flow,
+                f0: playing ? (f0Hz > 30 ? f0Hz : 220) : 0,
+                voicing: playing ? 0.94 : 0,
+                gate: playing ? 1 : 0,
+                outRms: playing ? 0.16 : 0
+            },
+            nPh: geom.nPh,
+            nOr: geom.nOr
+        };
+    }
+
     root.ChimeraJodelBridge = {
         init,
         unlockAudio,
@@ -3132,6 +3251,7 @@
         getChoirFaces: () => (activeChoirFaces.length > 0 ? activeChoirFaces : null),
         getSampleRate: () => currentSampleRate,
         getRawTelemetry: () => lastRawTelemetry,
+        getSynthTelemetryForVoice,
         getCurrentBody: () => ({ female: currentVoiceMorph, child: 0 }),
         getCurrentSyllableLabel: () => currentSyllableLabel,
         getCurrentStepMeta: () => currentStepMeta,

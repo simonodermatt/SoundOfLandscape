@@ -263,10 +263,6 @@ window.stopAllAudio = function() {
         try { window.PrismSynthEngine.stop(); } catch (e) {}
     }
 
-    if (typeof window.stopAllAnatomyViews === 'function') {
-        try { window.stopAllAnatomyViews(); } catch (e) {}
-    }
-
     document.querySelectorAll('[id^="btn-jodel-play-"], #btn-jodel-play').forEach(btn => {
         btn.style.background = '';
         btn.style.color = '';
@@ -998,7 +994,6 @@ window.updateVinylAudioSpeed = function(newRPM) {
             }, {
                 onComplete: () => {
                     if (typeof window.stopVinylRotation === 'function') window.stopVinylRotation();
-                    if (typeof window.stopAllAnatomyViews === 'function') window.stopAllAnatomyViews();
                     window.vinylIsPlaying = false;
                     window.isPlayingJodelVinyl = false;
                     const btnJodelPlay = document.getElementById('btn-jodel-play');
