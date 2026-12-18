@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SoundOfLandscape // Prism Synth Studio Preview (Isoliert)</title>
+    <style>
+        :root {
+            --bg: #0f1013;
+            --sidebar: #14161b;
+            --card: #1b1e25;
+            --border: #2a2f3a;
+            --text: #f3f5f8;
+            --dim: #9aa3b2;
+            --accent: #ff6600;
+            --cyan: #00bfff;
+            --ok: #2ecc71;
+            --err: #ff4d6a;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .topbar {
+            border-bottom: 1px solid var(--border);
+            background: rgba(255, 102, 0, 0.06);
+            padding: 12px 20px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .topbar h1 {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+        }
+        .topbar h1 span {
+            font-weight: 400;
+            color: var(--dim);
+        }
+        .badge {
+            font-size: 11px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            padding: 3px 8px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--dim);
+        }
+        .badge.ok { border-color: var(--ok); color: var(--ok); }
+        .badge.err { border-color: var(--err); color: var(--err); }
+        .topbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        a.back-link {
+            color: var(--cyan);
+            text-decoration: none;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 6px 10px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--card);
+        }
+        a.back-link:hover { border-color: var(--cyan); }
+
+        .studio-grid {
+            flex: 1;
+            width: 100%;
+            max-width: 1560px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 330px minmax(0, 1fr);
+        }
+        @media (max-width: 960px) {
+            .studio-grid {
+                grid-template-columns: 1fr;
+            }
+            .sidebar {
+                order: 2;
+                border-right: none !important;
+                border-top: 1px solid var(--border);
+            }
+            .stage-section { order: 1; }
+        }
+
+        .sidebar {
+            background: var(--sidebar);
+            border-right: 1px solid var(--border);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+        .sidebar-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .sidebar-head h2 {
+            margin: 0;
+            font-size: 17px;
+        }
+        .section-label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--dim);
+            margin-bottom: 8px;
+        }
+        .divider {
+            border-top: 1px solid var(--border);
+            padding-top: 16px;
+        }
+
+        .tab-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+        button {
+            appearance: none;
+            font: inherit;
+            color: var(--text);
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            padding: 8px 10px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s, transform 0.1s;
+        }
+        button:hover { border-color: #556075; }
+        button.active {
+            background: var(--accent);
+            color: #111;
+            border-color: var(--accent);
+        }
+        .preset-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            margin-top: 8px;
+        }
+        textarea.chords-input {
+            width: 100%;
+            height: 76px;
+            resize: none;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: #0b0d11;
+            color: var(--text);
+            padding: 10px 12px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 16px;
+            line-height: 1.4;
+            outline: none;
+        }
+        textarea.chords-input:focus { border-color: var(--accent); }
+        .hint-text {
+            font-size: 11px;
+            color: var(--dim);
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+        .hint-text.warn { color: var(--err); }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .slider-row .slider-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            margin-bottom: 4px;
+        }
+        .slider-row .slider-meta span:first-child { color: var(--dim); font-weight: 600; }
+        .slider-row .slider-meta span:last-child { font-family: ui-monospace, monospace; }
+        input[type="range"] {
+            width: 100%;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+        select {
+            width: 100%;
+            background: #0b0d11;
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 7px 9px;
+            font-size: 12.5px;
+        }
+
+        .sound-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .sound-btn {
+            text-align: left;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 9px 12px;
+        }
+
+        .theme-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .theme-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+        }
+        .theme-dot {
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.35);
+            display: inline-block;
+        }
+
+        .stage-section {
+            padding: 20px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            min-width: 0;
+        }
+        .stage-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .stage-header h2 {
+            margin: 0;
+            font-size: 16px;
+        }
+        .stage-sub {
+            margin: 2px 0 0 0;
+            font-size: 12px;
+            color: var(--dim);
+        }
+
+        .canvas-frame {
+            position: relative;
+            height: 500px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            overflow: hidden;
+            background: #0a0a0d;
+            cursor: pointer;
+        }
+        @media (max-width: 640px) {
+            .canvas-frame { height: 380px; }
+        }
+        #prism-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        .stage-hud {
+            pointer-events: none;
+            position: absolute;
+            inset: 18px 0 auto 0;
+            text-align: center;
+            color: #fff;
+            text-shadow: 0 2px 18px rgba(0,0,0,0.45);
+        }
+        .stage-hud-chord {
+            font-size: 40px;
+            font-weight: 800;
+            margin: 0;
+            letter-spacing: -0.02em;
+        }
+        .stage-hud-mark {
+            margin: 4px 0 0 0;
+            font-size: 11px;
+            font-weight: 600;
+            opacity: 0.72;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .transport-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .play-btn {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: #111;
+            border-color: var(--accent);
+            font-size: 16px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .play-btn:hover { filter: brightness(1.08); }
+        .seek-slider { flex: 1; min-width: 140px; }
+        .time-readout {
+            width: 96px;
+            text-align: right;
+            font-family: ui-monospace, monospace;
+            font-size: 12px;
+            color: var(--dim);
+        }
+        .vol-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 125px;
+        }
+
+        .export-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .export-btns {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .voicing-debug {
+            font-family: ui-monospace, monospace;
+            font-size: 11px;
+            color: var(--dim);
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 8px 12px;
+        }
+    </style>
+</head>
+<body>
+
+<header class="topbar">
+    <div class="topbar-left">
+        <h1>Prism Synth <span>· Studio Preview (Isoliert)</span></h1>
+        <span class="badge" id="audio-status">WebAudio: Bereit (Klick auf Play)</span>
+    </div>
+    <div class="topbar-actions">
+        <a class="back-link" href="index.html">← Zurück zur Karte</a>
+    </div>
+</header>
+
+<main class="studio-grid">
+    <aside class="sidebar">
+        <div class="sidebar-head">
+            <h2>Chord &amp; Terrain Studio</h2>
+            <span class="badge">Preview</span>
+        </div>
+
+        <!-- Quellen-Umschalter -->
+        <div>
+            <div class="section-label"><span>Eingabequelle</span></div>
+            <div class="tab-row">
+                <button type="button" id="tab-chords" class="active">Akkorde</button>
+                <button type="button" id="tab-landscape">Berg-Kurve</button>
+            </div>
+        </div>
+
+        <!-- Panel A: Akkord-Eingabe & Presets -->
+        <div id="panel-chords">
+            <div class="section-label">
+                <span>Akkordfolge</span>
+                <span id="chord-parse-status">4 Akkorde</span>
+            </div>
+            <textarea id="chords-textarea" class="chords-input" spellcheck="false" aria-label="Akkordfolge">G B C Cm</textarea>
+            <div id="chords-hint" class="hint-text">Frei editierbar (z. B. Dm9 G13 Cmaj9 Am oder G7/B).</div>
+            <div class="preset-grid" id="preset-buttons"></div>
+        </div>
+
+        <!-- Panel B: Panorama / Bergkurve -->
+        <div id="panel-landscape" style="display: none;">
+            <div class="section-label"><span>Landschafts-Horizont</span></div>
+            <div class="control-group">
+                <div>
+                    <select id="sel-terrain-source">
+                        <option value="mein_berg">Echtes Panorama (mein_berg_array.json)</option>
+                        <option value="ridge">Synthetischer Alpengrat</option>
+                        <option value="valley">Weites Tal mit Gipfeln</option>
+                    </select>
+                </div>
+                <div class="tab-row">
+                    <select id="sel-terrain-scale" title="Skala">
+                        <option value="lydian" selected>Lydisch</option>
+                        <option value="dorian">Dorisch</option>
+                        <option value="pentatonic">Pentatonik</option>
+                        <option value="major">Dur</option>
+                        <option value="minor">Moll</option>
+                        <option value="hirajoshi">Hirajōshi</option>
+                    </select>
+                    <select id="sel-terrain-segments" title="Segmente">
+                        <option value="4" selected>4 Takte</option>
+                        <option value="6">6 Takte</option>
+                        <option value="8">8 Takte</option>
+                    </select>
+                </div>
+                <div class="hint-text" id="terrain-info">Lädt Horizontkurve und übersetzt Höhenwerte per Voice-Leading in 5 Stimmen.</div>
+            </div>
+        </div>
+
+        <!-- Tempo & Beats -->
+        <div class="divider control-group">
+            <div class="slider-row">
+                <div class="slider-meta">
+                    <span>Tempo</span>
+                    <span id="lbl-bpm">90 BPM</span>
+                </div>
+                <input type="range" id="range-bpm" min="40" max="200" step="1" value="90" />
+            </div>
+            <div class="slider-row">
+                <div class="slider-meta">
+                    <span>Beats / Akkord</span>
+                    <span id="lbl-beats">4</span>
+                </div>
+                <input type="range" id="range-beats" min="1" max="8" step="1" value="4" />
+            </div>
+        </div>
+
+        <!-- Sound Auswahl -->
+        <div class="divider">
+            <div class="section-label"><span>Sound (Live Web Audio)</span></div>
+            <div class="sound-list" id="sound-buttons"></div>
+        </div>
+
+        <!-- Themes -->
+        <div class="divider">
+            <div class="section-label"><span>Background &amp; Neon</span></div>
+            <div class="theme-pills" id="theme-buttons"></div>
+        </div>
+    </aside>
+
+    <section class="stage-section">
+        <div class="stage-header">
+            <div>
+                <h2>Voice lines</h2>
+                <p class="stage-sub" id="stage-subtitle">G – B – C – Cm · Full Orchestra</p>
+            </div>
+            <span class="badge">5 Stimmen · Smoothstep Glide</span>
+        </div>
+
+        <div class="canvas-frame" title="Klicken zum Springen (Seek)">
+            <canvas id="prism-canvas"></canvas>
+            <div class="stage-hud">
+                <p class="stage-hud-chord" id="hud-chord">G</p>
+                <p class="stage-hud-mark">@SoundOfLandscape · Prism Preview</p>
+            </div>
+        </div>
+
+        <div class="transport-bar">
+            <button type="button" class="play-btn" id="btn-play" aria-label="Play / Pause">▶</button>
+            <button type="button" id="btn-restart" title="Neustart">↺</button>
+            <input type="range" class="seek-slider" id="range-seek" min="0" max="10.67" step="0.01" value="0" aria-label="Wiedergabeposition" />
+            <span class="time-readout" id="lbl-time">0.0 / 10.7s</span>
+            <div class="vol-wrap">
+                <span style="font-size: 13px;">🔊</span>
+                <input type="range" id="range-volume" min="0" max="1" step="0.01" value="0.75" aria-label="Lautstärke" />
+            </div>
+        </div>
+
+        <div class="export-bar">
+            <div class="export-btns">
+                <button type="button" id="btn-export-midi">⬇ MIDI (.mid) exportieren</button>
+                <button type="button" id="btn-midi-out">🎹 Web MIDI Out: Aus</button>
+            </div>
+            <div class="voicing-debug" id="voicing-debug">Voicing: —</div>
+        </div>
+    </section>
+</main>
+
+<script src="midi.js"></script>
+<script src="prismChordEngine.js"></script>
+<script src="prismSynthEngine.js"></script>
+<script src="prismVisualiser.js"></script>
+<script>
+(function() {
+    'use strict';
+
+    const ChordEngine = window.PrismChordEngine;
+    const SynthEngine = window.PrismSynthEngine;
+    const Visualiser  = window.PrismVisualiser;
+
+    let currentSource = 'chords'; // 'chords' | 'landscape'
+    let currentPresetId = 'cinematic';
+    let currentSoundId = 'orchestra';
+    let currentThemeId = 'crimson';
+    let currentData = ChordEngine.getPreset('cinematic');
+    let currentCurve = null;
+    let isSeeking = false;
+
+    const el = {
+        audioStatus: document.getElementById('audio-status'),
+        tabChords: document.getElementById('tab-chords'),
+        tabLandscape: document.getElementById('tab-landscape'),
+        panelChords: document.getElementById('panel-chords'),
+        panelLandscape: document.getElementById('panel-landscape'),
+        chordsTextarea: document.getElementById('chords-textarea'),
+        chordParseStatus: document.getElementById('chord-parse-status'),
+        chordsHint: document.getElementById('chords-hint'),
+        presetButtons: document.getElementById('preset-buttons'),
+        selTerrainSource: document.getElementById('sel-terrain-source'),
+        selTerrainScale: document.getElementById('sel-terrain-scale'),
+        selTerrainSegments: document.getElementById('sel-terrain-segments'),
+        terrainInfo: document.getElementById('terrain-info'),
+        rangeBpm: document.getElementById('range-bpm'),
+        lblBpm: document.getElementById('lbl-bpm'),
+        rangeBeats: document.getElementById('range-beats'),
+        lblBeats: document.getElementById('lbl-beats'),
+        soundButtons: document.getElementById('sound-buttons'),
+        themeButtons: document.getElementById('theme-buttons'),
+        stageSubtitle: document.getElementById('stage-subtitle'),
+        hudChord: document.getElementById('hud-chord'),
+        btnPlay: document.getElementById('btn-play'),
+        btnRestart: document.getElementById('btn-restart'),
+        rangeSeek: document.getElementById('range-seek'),
+        lblTime: document.getElementById('lbl-time'),
+        rangeVolume: document.getElementById('range-volume'),
+        btnExportMidi: document.getElementById('btn-export-midi'),
+        btnMidiOut: document.getElementById('btn-midi-out'),
+        voicingDebug: document.getElementById('voicing-debug'),
+        canvas: document.getElementById('prism-canvas')
+    };
+
+    const vis = Visualiser.mount(el.canvas, {
+        getPlaybackState: () => SynthEngine.getPosition(),
+        onSeek: targetSec => {
+            const clamped = SynthEngine.seek(targetSec);
+            el.rangeSeek.value = clamped.toFixed(2);
+        },
+        onFrame: (pb, totalDur) => {
+            if (!isSeeking) {
+                el.rangeSeek.max = totalDur.toFixed(2);
+                el.rangeSeek.value = pb.currentTime.toFixed(2);
+            }
+            el.lblTime.textContent = `${pb.currentTime.toFixed(1)} / ${totalDur.toFixed(1)}s`;
+            const activeChord = currentData.chords[pb.chordIndex] || currentData.chords[0] || '—';
+            el.hudChord.textContent = activeChord;
+
+            const activeNotes = currentData.voices[pb.chordIndex] || [];
+            if (activeNotes.length) {
+                const names = activeNotes.map(m => ChordEngine.midiToNoteName(m)).join(' · ');
+                el.voicingDebug.textContent = `${activeChord}: [${names}]`;
+            }
+
+            el.btnPlay.textContent = pb.playing ? '❚❚' : '▶';
+        }
+    });
+
+    function applyData(data, curve) {
+        if (!data || !data.voices || data.voices.length === 0) return;
+        currentData = data;
+        currentCurve = curve || null;
+        SynthEngine.setProgression(data.chords, data.voices);
+        vis.setData(data.chords, data.voices, currentCurve);
+        updateSubtitle();
+    }
+
+    function updateSubtitle() {
+        const soundObj = SynthEngine.SOUNDS.find(s => s.id === currentSoundId);
+        const soundName = soundObj ? soundObj.name : currentSoundId;
+        el.stageSubtitle.textContent = `${currentData.chords.join(' – ')} · ${soundName}`;
+    }
+
+    // Presets rendern
+    ChordEngine.PRESETS.forEach(p => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = p.name;
+        btn.dataset.presetId = p.id;
+        if (p.id === currentPresetId) btn.classList.add('active');
+        btn.addEventListener('click', () => {
+            currentPresetId = p.id;
+            el.presetButtons.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+            const presetData = ChordEngine.getPreset(p.id);
+            el.chordsTextarea.value = presetData.chordsText;
+            el.chordParseStatus.textContent = `${presetData.chords.length} Akkorde`;
+            el.chordsHint.classList.remove('warn');
+            el.chordsHint.textContent = 'Frei editierbar (z. B. Dm9 G13 Cmaj9 Am oder G7/B).';
+            applyData(presetData, null);
+        });
+        el.presetButtons.appendChild(btn);
+    });
+
+    // Sounds rendern
+    SynthEngine.SOUNDS.forEach(s => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sound-btn' + (s.id === currentSoundId ? ' active' : '');
+        btn.innerHTML = `<span>${s.name}</span><span>♪</span>`;
+        btn.addEventListener('click', () => {
+            currentSoundId = s.id;
+            el.soundButtons.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+            SynthEngine.setSound(s.id);
+            updateSubtitle();
+        });
+        el.soundButtons.appendChild(btn);
+    });
+
+    // Themes rendern
+    Object.values(Visualiser.THEMES).forEach(th => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'theme-pill' + (th.id === currentThemeId ? ' active' : '');
+        btn.innerHTML = `<span class="theme-dot" style="background:${th.stage}; box-shadow:0 0 8px ${th.voices[1]};"></span>${th.name}`;
+        btn.addEventListener('click', () => {
+            currentThemeId = th.id;
+            el.themeButtons.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+            vis.setTheme(th.id);
+        });
+        el.themeButtons.appendChild(btn);
+    });
+
+    // Akkord-Text Live-Parsing
+    el.chordsTextarea.addEventListener('input', () => {
+        currentPresetId = null;
+        el.presetButtons.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        const built = ChordEngine.buildFromText(el.chordsTextarea.value);
+        if (built.chords.length > 0) {
+            el.chordParseStatus.textContent = `${built.chords.length} Akkorde`;
+            if (built.invalid.length > 0) {
+                el.chordsHint.classList.add('warn');
+                el.chordsHint.textContent = `Ignoriert: ${built.invalid.join(', ')}`;
+            } else {
+                el.chordsHint.classList.remove('warn');
+                el.chordsHint.textContent = 'Voice-Leading aktiv (minimale Stimmsprünge).';
+            }
+            applyData(built, null);
+        } else {
+            el.chordParseStatus.textContent = '0 gültige';
+            el.chordsHint.classList.add('warn');
+            el.chordsHint.textContent = 'Bitte gültige Akkorde eingeben (z. B. C Am F G).';
+        }
+    });
+
+    // Synthetische Fallback-Kurven für Berg-Modus
+    function makeSyntheticCurve(kind) {
+        const arr = [];
+        for (let i = 0; i < 400; i++) {
+            const x = i / 400;
+            if (kind === 'ridge') {
+                arr.push(260 - Math.sin(x * Math.PI * 3.5) * 90 - Math.sin(x * Math.PI * 11) * 28);
+            } else {
+                arr.push(240 + Math.cos(x * Math.PI * 2.2) * 85 - Math.sin(x * Math.PI * 7) * 24);
+            }
+        }
+        return arr;
+    }
+
+    async function loadTerrainHarmony() {
+        const src = el.selTerrainSource.value;
+        const scale = el.selTerrainScale.value;
+        const segments = parseInt(el.selTerrainSegments.value, 10) || 4;
+        let curve = null;
+
+        if (src === 'mein_berg') {
+            try {
+                const res = await fetch('daten/mein_berg_array.json');
+                if (res.ok) {
+                    const json = await res.json();
+                    curve = json.kurve_y;
+                    el.terrainInfo.textContent = `mein_berg_array.json geladen (${curve.length} Punkte) → ${segments} Takte in ${scale}.`;
+                }
+            } catch (_) {
+                curve = null;
+            }
+            if (!curve) {
+                curve = makeSyntheticCurve('ridge');
+                el.terrainInfo.textContent = 'JSON nicht per HTTP erreichbar — synthetischer Alpengrat aktiv.';
+            }
+        } else {
+            curve = makeSyntheticCurve(src);
+            el.terrainInfo.textContent = `Synthetisches Relief (${curve.length} Punkte) → ${segments} Takte in ${scale}.`;
+        }
+
+        const built = ChordEngine.fromPanoramaCurve(curve, { scale, segments });
+        applyData(built, curve);
+    }
+
+    el.tabChords.addEventListener('click', () => {
+        currentSource = 'chords';
+        el.tabChords.classList.add('active');
+        el.tabLandscape.classList.remove('active');
+        el.panelChords.style.display = '';
+        el.panelLandscape.style.display = 'none';
+        const built = ChordEngine.buildFromText(el.chordsTextarea.value);
+        if (built.chords.length > 0) applyData(built, null);
+    });
+
+    el.tabLandscape.addEventListener('click', () => {
+        currentSource = 'landscape';
+        el.tabLandscape.classList.add('active');
+        el.tabChords.classList.remove('active');
+        el.panelLandscape.style.display = '';
+        el.panelChords.style.display = 'none';
+        void loadTerrainHarmony();
+    });
+
+    el.selTerrainSource.addEventListener('change', () => void loadTerrainHarmony());
+    el.selTerrainScale.addEventListener('change', () => void loadTerrainHarmony());
+    el.selTerrainSegments.addEventListener('change', () => void loadTerrainHarmony());
+
+    // Tempo & Beats
+    el.rangeBpm.addEventListener('input', () => {
+        const bpm = parseInt(el.rangeBpm.value, 10);
+        el.lblBpm.textContent = `${bpm} BPM`;
+        SynthEngine.setTempo(bpm, undefined);
+    });
+
+    el.rangeBeats.addEventListener('input', () => {
+        const beats = parseInt(el.rangeBeats.value, 10);
+        el.lblBeats.textContent = String(beats);
+        SynthEngine.setTempo(undefined, beats);
+    });
+
+    // Transport
+    el.btnPlay.addEventListener('click', async () => {
+        const pos = SynthEngine.getPosition();
+        if (pos.playing) {
+            SynthEngine.pause();
+            el.audioStatus.textContent = 'WebAudio: Pausiert';
+            el.audioStatus.className = 'badge';
+        } else {
+            try {
+                await SynthEngine.play();
+                el.audioStatus.textContent = 'WebAudio: Aktiv (Live-Synthese)';
+                el.audioStatus.className = 'badge ok';
+            } catch (err) {
+                el.audioStatus.textContent = 'Fehler: ' + err.message;
+                el.audioStatus.className = 'badge err';
+            }
+        }
+    });
+
+    el.btnRestart.addEventListener('click', () => {
+        SynthEngine.seek(0);
+    });
+
+    el.rangeSeek.addEventListener('pointerdown', () => { isSeeking = true; });
+    el.rangeSeek.addEventListener('input', () => {
+        SynthEngine.seek(Number(el.rangeSeek.value));
+    });
+    const endSeek = () => { isSeeking = false; };
+    el.rangeSeek.addEventListener('pointerup', endSeek);
+    el.rangeSeek.addEventListener('change', endSeek);
+    el.rangeSeek.addEventListener('blur', endSeek);
+
+    el.rangeVolume.addEventListener('input', () => {
+        SynthEngine.setVolume(Number(el.rangeVolume.value));
+    });
+
+    // MIDI Export
+    el.btnExportMidi.addEventListener('click', () => {
+        const bytes = SynthEngine.exportMidiBytes();
+        const blob = new Blob([bytes], { type: 'audio/midi' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `prism-studio-${currentSource}.mid`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    // Optionaler Web MIDI Out Toggle
+    let midiOutActive = false;
+    el.btnMidiOut.addEventListener('click', () => {
+        if (!navigator.requestMIDIAccess) {
+            alert('Web MIDI API wird von diesem Browser nicht unterstützt.');
+            return;
+        }
+        if (!window.midiAccess) {
+            navigator.requestMIDIAccess().then(access => {
+                window.midiAccess = access;
+                const firstOut = access.outputs.values().next().value;
+                if (firstOut) {
+                    window.midiOutput = firstOut;
+                    midiOutActive = true;
+                    SynthEngine.setMidiEnabled(true);
+                    el.btnMidiOut.classList.add('active');
+                    el.btnMidiOut.textContent = `🎹 MIDI: ${firstOut.name || 'Verbunden'}`;
+                } else {
+                    alert('Kein MIDI-Ausgabegerät gefunden.');
+                }
+            }).catch(err => alert('MIDI-Zugriff fehlgeschlagen: ' + err.message));
+        } else {
+            midiOutActive = !midiOutActive;
+            SynthEngine.setMidiEnabled(midiOutActive);
+            el.btnMidiOut.classList.toggle('active', midiOutActive);
+            el.btnMidiOut.textContent = midiOutActive
+                ? `🎹 MIDI: ${(window.midiOutput && window.midiOutput.name) || 'An'}`
+                : '🎹 Web MIDI Out: Aus';
+        }
+    });
+
+    // Initialisierung
+    applyData(currentData, null);
+    vis.setTheme(currentThemeId);
+})();
+</script>
+</body>
+</html>
