@@ -119,7 +119,7 @@
             lng: (meta && meta.lng !== undefined) ? meta.lng : (daten ? daten.lng : undefined),
             titel: (meta && (meta.titel || meta.title)) || (daten && daten.titel) || `Panorama ${panoId}`,
             panoId,
-            maxAnchors: 12
+            maxAnchors: 24
         };
 
         const sourceData = daten || meta;

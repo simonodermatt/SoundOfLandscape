@@ -395,6 +395,9 @@
         }
 
         if (!Array.isArray(target) && typeof target === 'object') {
+            if (target.is_relief && target.kurve_y_array !== undefined && target.kurve_y_array !== null) {
+                return extractCurveArray(target.kurve_y_array);
+            }
             if (target.kurve_y !== undefined && target.kurve_y !== null) {
                 return extractCurveArray(target.kurve_y);
             }
@@ -674,7 +677,7 @@
             mutation: 1.0
         }, synthSettings || {});
         const ex = extra || {};
-        const maxAnchors = Math.max(2, parseInt(ex.maxAnchors, 10) || 12);
+        const maxAnchors = Math.max(2, parseInt(ex.maxAnchors, 10) || 24);
 
         const kurve = extractCurveArray(datenOrCurve);
         if (kurve.length === 0) {

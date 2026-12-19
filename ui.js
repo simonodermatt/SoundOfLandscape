@@ -502,7 +502,7 @@ window.drawLines = function(panoId) {
 
     const yScale = (srcHeight > 0 && canvas.height !== srcHeight) ? (canvas.height / srcHeight) : 1;
     const scaledKurve = (yScale === 1) ? kurve : kurve.map(y => y * yScale);
-    const stepX = (scaledKurve.length === canvas.width) ? 1 : (canvas.width / (scaledKurve.length - 1 || 1));
+    const stepX = scaledKurve.length > 1 ? (canvas.width / (scaledKurve.length - 1)) : 1;
 
     const ptsRes = typeof window.findeLandschaftsPunkte === 'function'
         ? window.findeLandschaftsPunkte(kurve, s)
