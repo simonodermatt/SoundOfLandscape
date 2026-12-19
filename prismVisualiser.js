@@ -2,7 +2,7 @@
  * prismVisualiser.js
  * ---------------------------------------------------------------------------
  * Glowing 2D-Canvas Voice-Lines Visualiser (Prism Synth Studio Style)
- * mit 5 Neon-Themes + Alpine-Theme, Smoothstep-Kurven, Playhead-Orbs,
+ * im Alpine-Theme mit Smoothstep-Kurven, Playhead-Orbs,
  * Schimmer-Partikeln, Noten-Labels und optionaler Panorama-Silhouette.
  * ---------------------------------------------------------------------------
  */
@@ -10,46 +10,6 @@
     'use strict';
 
     const THEMES = {
-        crimson: {
-            id: 'crimson',
-            name: 'Crimson',
-            stage: '#5a1520',
-            stageDeep: '#2a0a10',
-            foreground: '#fbf3f3',
-            voices: ['#fbf3f3', '#9cd3f5', '#f59ad6', '#ff5a6e', '#f7d77a']
-        },
-        midnight: {
-            id: 'midnight',
-            name: 'Midnight',
-            stage: '#13224f',
-            stageDeep: '#060b1f',
-            foreground: '#eef3ff',
-            voices: ['#eef3ff', '#4df0ff', '#b388ff', '#ff6bd5', '#7dffb0']
-        },
-        forest: {
-            id: 'forest',
-            name: 'Forest',
-            stage: '#123a2a',
-            stageDeep: '#04140d',
-            foreground: '#effbf4',
-            voices: ['#effbf4', '#a8ff60', '#3df5c2', '#ffe066', '#ff8f5a']
-        },
-        mono: {
-            id: 'mono',
-            name: 'Mono',
-            stage: '#262626',
-            stageDeep: '#0a0a0a',
-            foreground: '#fafafa',
-            voices: ['#fafafa', '#ff3df2', '#3dfcff', '#fff13d', '#3dff7a']
-        },
-        gold: {
-            id: 'gold',
-            name: 'Gold',
-            stage: '#2e2410',
-            stageDeep: '#0e0a03',
-            foreground: '#fff8e6',
-            voices: ['#fff8e6', '#ffd54a', '#ffae2b', '#ff7a3d', '#f5e6b3']
-        },
         alpine: {
             id: 'alpine',
             name: 'Alpine',
@@ -70,7 +30,7 @@
         let state = {
             chords: ['G', 'B', 'C', 'Cm'],
             voices: [[71, 67, 62, 59, 43], [71, 66, 63, 59, 47], [72, 67, 64, 60, 48], [72, 67, 63, 60, 48]],
-            theme: THEMES.crimson,
+            theme: THEMES.alpine,
             panoramaCurve: null,
             anchors: null,
             getPlaybackState: opts.getPlaybackState || (() => ({ currentTime: 0, totalDuration: 10.67, secondsPerChord: 2.67, playing: false })),
@@ -84,7 +44,7 @@
         const reducedMotion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         function setTheme(themeId) {
-            state.theme = THEMES[themeId] || THEMES.crimson;
+            state.theme = THEMES[themeId] || THEMES.alpine;
         }
 
         function setData(chords, voices, panoramaCurve, anchors) {
@@ -233,7 +193,10 @@
 
             const playheadX = w * 0.35;
             const pxPerSec = Math.max(95, Math.min(250, w * 0.32)) / secPerChord;
-            const noteToY = midi => h - 46 - ((midi - minNote) / noteSpan) * (h - 170);
+            const topPad = 42;
+            const bottomPad = 24;
+            const usableH = Math.max(80, h - topPad - bottomPad);
+            const noteToY = midi => (h - bottomPad) - ((midi - minNote) / noteSpan) * usableH;
 
             // 1. Radialer Hintergrund
             const bg = ctx.createRadialGradient(w * 0.45, h * 0.4, 0, w * 0.5, h * 0.5, w * 0.85);
@@ -259,17 +222,34 @@
                 ctx.stroke();
             }
 
-            // 3. Vertikale Akkord-Taktstriche & Akkordnamen
-            ctx.globalAlpha = 0.35;
+            // 3. Vertikale Akkord-Taktstriche & Akkordnamen (oben klar lesbar)
             const tMin = z - playheadX / pxPerSec;
             const tMax = z + (w - playheadX) / pxPerSec;
+            const activeChordIdx = pb && Number.isFinite(pb.chordIndex) ? pb.chordIndex : -1;
             const drawBarLabel = (barX, chordIdx, maxChars) => {
+                const isActive = chordIdx === activeChordIdx;
+                const chordName = String(state.chords[chordIdx] || '');
                 const anchor = state.anchors && state.anchors[chordIdx];
-                let label = (anchor && anchor.label) ? String(anchor.label) : (state.chords[chordIdx] || '');
-                if (label.length > maxChars) {
-                    label = label.slice(0, Math.max(2, maxChars - 1)) + '…';
+                const rawAnchorLabel = (anchor && anchor.label) ? String(anchor.label) : '';
+                const sepIdx = rawAnchorLabel.indexOf(' · ');
+                const titlePart = sepIdx > 0 ? rawAnchorLabel.slice(0, sepIdx) : '';
+
+                ctx.fillStyle = isActive ? '#FFD700' : state.theme.foreground;
+                ctx.globalAlpha = isActive ? 0.95 : 0.62;
+                ctx.font = 'bold 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+                ctx.fillText(chordName || rawAnchorLabel, barX + 6, 19);
+
+                if (titlePart) {
+                    const shortTitle = titlePart.length > maxChars
+                        ? titlePart.slice(0, Math.max(2, maxChars - 1)) + '…'
+                        : titlePart;
+                    ctx.fillStyle = state.theme.foreground;
+                    ctx.globalAlpha = isActive ? 0.68 : 0.4;
+                    ctx.font = '9.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
+                    ctx.fillText(shortTitle, barX + 6, 32);
                 }
-                ctx.fillText(label, barX + 7, 110);
+                ctx.strokeStyle = state.theme.foreground;
+                ctx.globalAlpha = 0.28;
             };
 
             if (tl) {
@@ -281,14 +261,15 @@
                         const barTime = cycle * totalDur + tl.chordStarts[i];
                         if (barTime < tMin - 0.5 || barTime > tMax + 0.5) continue;
                         const barX = playheadX + (barTime - z) * pxPerSec;
+                        ctx.globalAlpha = 0.28;
                         ctx.beginPath();
-                        ctx.moveTo(barX, 118);
-                        ctx.lineTo(barX, h - 24);
+                        ctx.moveTo(barX, topPad - 4);
+                        ctx.lineTo(barX, h - bottomPad);
                         ctx.stroke();
 
                         if (chordCount <= 16 || (barX - lastLabelX >= 52)) {
                             const durPx = (tl.chordDurations[i] || secPerChord) * pxPerSec;
-                            const maxChars = chordCount > 16 ? 16 : Math.max(8, Math.floor((durPx - 14) / 6.5));
+                            const maxChars = chordCount > 16 ? 14 : Math.max(7, Math.floor((durPx - 12) / 6));
                             drawBarLabel(barX, i, maxChars);
                             lastLabelX = barX;
                         }
@@ -297,13 +278,14 @@
             } else {
                 const startBar = Math.floor(tMin / secPerChord);
                 const endBar = Math.ceil(tMax / secPerChord);
-                const maxLabelChars = Math.max(8, Math.floor((secPerChord * pxPerSec - 14) / 6.5));
+                const maxLabelChars = Math.max(7, Math.floor((secPerChord * pxPerSec - 12) / 6));
                 let lastLabelX = -Infinity;
                 for (let b = startBar; b <= endBar; b++) {
                     const barX = playheadX + (b * secPerChord - z) * pxPerSec;
+                    ctx.globalAlpha = 0.28;
                     ctx.beginPath();
-                    ctx.moveTo(barX, 118);
-                    ctx.lineTo(barX, h - 24);
+                    ctx.moveTo(barX, topPad - 4);
+                    ctx.lineTo(barX, h - bottomPad);
                     ctx.stroke();
                     const chordIdx = ((b % chordCount) + chordCount) % chordCount;
                     if (chordCount <= 16 || (barX - lastLabelX >= 52)) {
@@ -314,10 +296,10 @@
             }
 
             // Dezente Playhead-Linie
-            ctx.globalAlpha = 0.18;
+            ctx.globalAlpha = 0.2;
             ctx.beginPath();
-            ctx.moveTo(playheadX, 108);
-            ctx.lineTo(playheadX, h - 20);
+            ctx.moveTo(playheadX, 6);
+            ctx.lineTo(playheadX, h - 14);
             ctx.stroke();
 
             // 4. Fünf leuchtende Voice-Linien (Bass hinten, Top-Stimme vorne)
