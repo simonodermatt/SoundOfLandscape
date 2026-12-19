@@ -1021,3 +1021,17 @@ window.updateVinylAudioSpeed = function(newRPM) {
         window.scheduleVinylAudioEvents(newRPM, window.vinylAudioState.actx.currentTime);
     }
 };
+
+// Stoppt laufendes Audio sauber, sobald App/Tab in den Hintergrund wechselt oder gesperrt wird
+if (!window._solBackgroundAudioBound) {
+    window._solBackgroundAudioBound = true;
+    const stopOnHide = () => {
+        if (typeof window.stopAllAudio === 'function') {
+            window.stopAllAudio();
+        }
+    };
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopOnHide();
+    });
+    window.addEventListener('pagehide', stopOnHide);
+}

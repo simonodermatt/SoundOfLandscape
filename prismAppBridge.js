@@ -532,14 +532,6 @@
         }).join('');
     }
 
-    function renderThemePills(selectedId, attrPrefix) {
-        const themes = (root.PrismVisualiser && Object.values(root.PrismVisualiser.THEMES)) || [];
-        return themes.map(th => {
-            const active = th.id === selectedId;
-            return `<button type="button" data-prism-theme="${th.id}" ${attrPrefix} style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; font-size:9px; font-weight:bold; text-transform:uppercase; border:1px solid ${active ? '#00BFFF' : '#333'}; background:${active ? '#1d2733' : '#121418'}; color:${active ? '#ffffff' : '#a1a1aa'}; cursor:pointer;"><span style="width:7px; height:7px; border-radius:50%; background:${th.voices[1]}; display:inline-block;"></span>${escapeHtml(th.name)}</button>`;
-        }).join('');
-    }
-
     function syncButtonGroup(container, attr, value, activeStyleFn) {
         if (!container) return;
         container.querySelectorAll(`[${attr}]`).forEach(btn => {
@@ -589,12 +581,8 @@
                     <div id="prism-pano-hud-${key}" style="font-size:12px; font-weight:bold; color:#FFD700; letter-spacing:0.04em;">—</div>
                 </div>
 
-                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px;" id="prism-pano-sounds-${key}">
+                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;" id="prism-pano-sounds-${key}">
                     ${renderSoundButtons(cfg.sound, `data-pano-id="${escapeHtml(key)}"`)}
-                </div>
-
-                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;" id="prism-pano-themes-${key}">
-                    ${renderThemePills(cfg.theme, `data-pano-id="${escapeHtml(key)}"`)}
                 </div>
 
                 <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:8px; padding:6px 8px; background:#14171c; border:1px solid #262a31; font-size:10px;">
@@ -673,7 +661,7 @@
                     if (playBtn) playBtn.textContent = pb.playing ? '❚❚ PAUSE' : '▶ PLAY';
                 }
             });
-            vis.setTheme(cfg.theme);
+            vis.setTheme('alpine');
             bridgeState.panoVisualisers[key] = vis;
         }
 
@@ -691,24 +679,6 @@
                 });
                 if (bridgeState.activeMode === 'pano' && bridgeState.activePanoId === key && root.PrismSynthEngine) {
                     root.PrismSynthEngine.setSound(cfg.sound);
-                }
-            });
-        }
-
-        // Theme Pills
-        const themeWrap = document.getElementById(`prism-pano-themes-${key}`);
-        if (themeWrap) {
-            themeWrap.addEventListener('click', ev => {
-                const btn = ev.target.closest('[data-prism-theme]');
-                if (!btn) return;
-                cfg.theme = btn.getAttribute('data-prism-theme');
-                syncButtonGroup(themeWrap, 'data-prism-theme', cfg.theme, (el, active) => {
-                    el.style.borderColor = active ? '#00BFFF' : '#333';
-                    el.style.background = active ? '#1d2733' : '#121418';
-                    el.style.color = active ? '#ffffff' : '#a1a1aa';
-                });
-                if (bridgeState.panoVisualisers[key]) {
-                    bridgeState.panoVisualisers[key].setTheme(cfg.theme);
                 }
             });
         }
@@ -1076,13 +1046,9 @@
                     <div id="prism-vinyl-hud" style="font-size:11px; font-weight:bold; color:#00BFFF;">BEREIT</div>
                 </div>
 
-                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px;" id="prism-vinyl-sounds">
-                    ${renderSoundButtons(cfg.sound, 'data-vinyl-prism="1"')}
-                </div>
-
                 <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-                    <div style="display:flex; flex-wrap:wrap; gap:5px;" id="prism-vinyl-themes">
-                        ${renderThemePills(cfg.theme, 'data-vinyl-prism="1"')}
+                    <div style="display:flex; flex-wrap:wrap; gap:5px; flex:1;" id="prism-vinyl-sounds">
+                        ${renderSoundButtons(cfg.sound, 'data-vinyl-prism="1"')}
                     </div>
                     <label style="display:inline-flex; align-items:center; gap:5px; font-size:10px; cursor:pointer;">
                         <input type="checkbox" id="prism-vinyl-loop" ${cfg.loop ? 'checked' : ''} style="accent-color:#FF6600;">
@@ -1090,7 +1056,7 @@
                     </label>
                 </div>
 
-                <canvas id="prism-vinyl-canvas" style="width:100%; height:220px; display:block; border:1px solid #262a31; background:#070b10; margin-bottom:8px; cursor:pointer;"></canvas>
+                <canvas id="prism-vinyl-canvas" style="width:100%; height:240px; display:block; border:1px solid #262a31; background:#070b10; margin-bottom:8px; cursor:pointer;"></canvas>
 
                 <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
                     <button type="button" id="prism-vinyl-play" style="min-width:64px; padding:5px 10px; background:#FF6600; color:#111; border:1px solid #000; font-size:11px; font-weight:bold; cursor:pointer;">▶ PLAY</button>
@@ -1152,7 +1118,7 @@
                     }
                 }
             });
-            vis.setTheme(cfg.theme);
+            vis.setTheme('alpine');
             bridgeState.vinylVisualiser = vis;
         }
 
@@ -1176,23 +1142,6 @@
                 }
                 if (bridgeState.activeMode === 'vinyl' && root.PrismSynthEngine) {
                     root.PrismSynthEngine.setSound(cfg.sound);
-                }
-            });
-        }
-
-        const themeWrap = document.getElementById('prism-vinyl-themes');
-        if (themeWrap) {
-            themeWrap.addEventListener('click', ev => {
-                const btn = ev.target.closest('[data-prism-theme]');
-                if (!btn) return;
-                cfg.theme = btn.getAttribute('data-prism-theme');
-                syncButtonGroup(themeWrap, 'data-prism-theme', cfg.theme, (el, active) => {
-                    el.style.borderColor = active ? '#00BFFF' : '#333';
-                    el.style.background = active ? '#1d2733' : '#121418';
-                    el.style.color = active ? '#ffffff' : '#a1a1aa';
-                });
-                if (bridgeState.vinylVisualiser) {
-                    bridgeState.vinylVisualiser.setTheme(cfg.theme);
                 }
             });
         }
