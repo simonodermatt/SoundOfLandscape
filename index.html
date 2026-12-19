@@ -140,7 +140,7 @@
     </script>
 
     <!-- Custom Hardware Stylesheet -->
-    <link rel="stylesheet" href="style.css?v=24" />
+    <link rel="stylesheet" href="style.css?v=25" />
 </head>
 <body class="bg-surface font-body-mono text-on-surface antialiased selection:bg-primary-container selection:text-cavity-black">
 
@@ -721,14 +721,14 @@
                                         <span id="lbl_vinyl_voice_text">Stimme (M↔F)</span>
                                         <strong id="lbl_vinyl_voice_val" class="text-secondary">25%</strong>
                                     </span>
-                                    <input type="range" id="range_vinyl_voice" min="0" max="1" step="0.05" value="0.25" class="w-full h-5 accent-primary-container cursor-pointer" oninput="document.getElementById('lbl_vinyl_voice_val').innerText = Math.round(this.value*100)+'%'; if(window.onVinylVoiceSliderChange){ window.onVinylVoiceSliderChange(parseFloat(this.value)); } else if(window.ChimeraJodelBridge){ window.ChimeraJodelBridge.setVoiceCharacter(parseFloat(this.value)); }" />
+                                    <input type="range" id="range_vinyl_voice" min="0" max="1" step="0.05" value="0.25" class="te-horiz-range" oninput="document.getElementById('lbl_vinyl_voice_val').innerText = Math.round(this.value*100)+'%'; if(window.onVinylVoiceSliderChange){ window.onVinylVoiceSliderChange(parseFloat(this.value)); } else if(window.ChimeraJodelBridge){ window.ChimeraJodelBridge.setVoiceCharacter(parseFloat(this.value)); }" />
                                 </label>
                                 <label class="flex flex-col gap-1.5 min-w-0 bg-cavity-black border border-border-hardware px-2.5 py-2 text-[10px] text-text-dim uppercase">
                                     <span class="flex items-center justify-between gap-2 whitespace-nowrap">
                                         <span id="lbl_vinyl_jump_text">Jodelsprung</span>
                                         <strong id="lbl_vinyl_jump_val" class="text-secondary">70%</strong>
                                     </span>
-                                    <input type="range" id="range_vinyl_yodel_jump" min="0" max="1" step="0.05" value="0.70" class="w-full h-5 accent-primary-container cursor-pointer" oninput="document.getElementById('lbl_vinyl_jump_val').innerText = Math.round(this.value*100)+'%'; if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence();" />
+                                    <input type="range" id="range_vinyl_yodel_jump" min="0" max="1" step="0.05" value="0.70" class="te-horiz-range" oninput="document.getElementById('lbl_vinyl_jump_val').innerText = Math.round(this.value*100)+'%'; if(window.invalidateVinylJodelSequence) window.invalidateVinylJodelSequence();" />
                                 </label>
                             </div>
                         </div>
@@ -1007,23 +1007,23 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <!-- Audio Engines & Chimera Vocal Synth + Anatomy -->
-<script src="warmSynthEngine.js?v=5"></script>
+<script src="warmSynthEngine.js?v=6"></script>
 <script src="experimental/chimera-jodel/dist/chimera-anatomy.js?v=4"></script>
-<script src="experimental/chimera-jodel/chimera-jodel-bridge.js?v=24"></script>
+<script src="experimental/chimera-jodel/chimera-jodel-bridge.js?v=25"></script>
 
 <!-- Core App Modules -->
 <script src="config.js?v=7"></script>
 <script src="lang.js?v=13"></script>
-<script src="exporter.js?v=4"></script>
+<script src="exporter.js?v=5"></script>
 <script src="api.js?v=17"></script>
-<script src="audio.js?v=20"></script>
+<script src="audio.js?v=21"></script>
 <script src="relief.js?v=2"></script>
 <script src="midi.js?v=2"></script>
-<script src="prismChordEngine.js?v=3"></script>
+<script src="prismChordEngine.js?v=4"></script>
 <script src="prismSynthEngine.js?v=2"></script>
-<script src="prismVisualiser.js?v=4"></script>
-<script src="prismAppBridge.js?v=4"></script>
-<script src="ui.js?v=30"></script>
+<script src="prismVisualiser.js?v=5"></script>
+<script src="prismAppBridge.js?v=5"></script>
+<script src="ui.js?v=31"></script>
 <script src="pwa.js?v=3"></script>
 
 <!-- Non-conflicting Shell Fallbacks (overridden if Stage 2 JS defines them) -->

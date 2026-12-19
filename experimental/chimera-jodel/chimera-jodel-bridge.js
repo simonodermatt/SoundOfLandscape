@@ -1910,9 +1910,18 @@
                 });
             }
         } else {
-            const gipfel = extractContourPoints(kurve, peaksCount, spacing, sens, 'gipfel').map(p => ({ ...p, kind: 'peak' }));
-            const taeler = extractContourPoints(kurve, valleysCount, spacing, sens, 'tal').map(p => ({ ...p, kind: 'valley' }));
-            points = gipfel.concat(taeler);
+            if (typeof root.findeLandschaftsPunkte === 'function') {
+                points = root.findeLandschaftsPunkte(kurve, {
+                    peaks: peaksCount,
+                    valleys: valleysCount,
+                    spacing,
+                    sensibilitaet: sens
+                }).all.slice();
+            } else {
+                const gipfel = extractContourPoints(kurve, peaksCount, spacing, sens, 'gipfel').map(p => ({ ...p, kind: 'peak' }));
+                const taeler = extractContourPoints(kurve, valleysCount, spacing, sens, 'tal').map(p => ({ ...p, kind: 'valley' }));
+                points = gipfel.concat(taeler);
+            }
 
             if (points.length === 0) {
                 throw new Error("Keine Gipfel- oder Talpunkte mit den aktuellen Einstellungen gefunden.");

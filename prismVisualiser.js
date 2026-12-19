@@ -308,6 +308,7 @@
             ctx.lineJoin = 'round';
 
             const sampleFn = root.PrismChordEngine && root.PrismChordEngine.sampleVoiceMidi;
+            const voiceLabels = [];
             for (let v = 4; v >= 0; v--) {
                 const color = state.theme.voices[v] || state.theme.foreground;
                 ctx.beginPath();
@@ -351,14 +352,31 @@
                     }
                 }
 
-                // Live-Notenname
-                ctx.globalAlpha = 1;
-                ctx.shadowBlur = 0;
                 const rounded = Math.round(currentMidi);
                 const noteStr = `${NOTE_NAMES[((rounded % 12) + 12) % 12]}${Math.floor(rounded / 12) - 1}`;
-                ctx.font = 'bold 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
-                ctx.fillText(noteStr, playheadX + 13, orbY - 8);
+                voiceLabels.push({ noteStr, y: orbY - 5, color });
             }
+
+            // Live-Notennamen sauber ohne Überlappung (z.B. bei Halbton-Abstand G5 / F#5)
+            voiceLabels.sort((a, b) => a.y - b.y);
+            const minLabelGap = 13;
+            for (let i = 1; i < voiceLabels.length; i++) {
+                if (voiceLabels[i].y - voiceLabels[i - 1].y < minLabelGap) {
+                    voiceLabels[i].y = voiceLabels[i - 1].y + minLabelGap;
+                }
+            }
+            const maxLabelY = h - 10;
+            if (voiceLabels.length > 0 && voiceLabels[voiceLabels.length - 1].y > maxLabelY) {
+                const shift = voiceLabels[voiceLabels.length - 1].y - maxLabelY;
+                voiceLabels.forEach(l => { l.y -= shift; });
+            }
+            ctx.globalAlpha = 1;
+            ctx.shadowBlur = 0;
+            ctx.font = 'bold 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
+            voiceLabels.forEach(l => {
+                ctx.fillStyle = l.color;
+                ctx.fillText(l.noteStr, playheadX + 13, Math.max(topPad + 6, l.y));
+            });
 
             ctx.shadowBlur = 0;
             ctx.globalAlpha = 1;

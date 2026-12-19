@@ -334,8 +334,14 @@ window.openMapOverlay = function(panoId, url) {
                 const daten = window.panoDataCache[panoId];
                 if(daten) {
                     const s = window.activeSynth[panoId];
-                    const topGipfel = window.findePunkte(daten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
-                    const tiefeTaeler = window.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal');
+                    const ptsRes = typeof window.findeLandschaftsPunkte === 'function'
+                        ? window.findeLandschaftsPunkte(daten.kurve_y, s)
+                        : {
+                            peaks: window.findePunkte(daten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel'),
+                            valleys: window.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal')
+                        };
+                    const topGipfel = ptsRes.peaks;
+                    const tiefeTaeler = ptsRes.valleys;
 
                     const ctx = clonedCanvas.getContext('2d');
                     clonedCanvas.width = daten.bild_breite || 2500;
@@ -498,8 +504,14 @@ window.drawLines = function(panoId) {
     const scaledKurve = (yScale === 1) ? kurve : kurve.map(y => y * yScale);
     const stepX = (scaledKurve.length === canvas.width) ? 1 : (canvas.width / (scaledKurve.length - 1 || 1));
 
-    const topGipfel = window.findePunkte(scaledKurve, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
-    const tiefeTaeler = window.findePunkte(scaledKurve, s.valleys, s.spacing, s.sensibilitaet, 'tal');
+    const ptsRes = typeof window.findeLandschaftsPunkte === 'function'
+        ? window.findeLandschaftsPunkte(kurve, s)
+        : {
+            peaks: window.findePunkte(kurve, s.peaks, s.spacing, s.sensibilitaet, 'gipfel'),
+            valleys: window.findePunkte(kurve, s.valleys, s.spacing, s.sensibilitaet, 'tal')
+        };
+    const topGipfel = (yScale === 1) ? ptsRes.peaks : ptsRes.peaks.map(p => ({ ...p, y: p.y * yScale }));
+    const tiefeTaeler = (yScale === 1) ? ptsRes.valleys : ptsRes.valleys.map(p => ({ ...p, y: p.y * yScale }));
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.lineWidth = isRelief ? 2 : Math.max(4, Math.round(canvas.width / 600));
@@ -1018,14 +1030,19 @@ window._getChimeraAnatomyState = function(panoIdOverride) {
                         kurve = raw.map(pt => (typeof pt === 'object' && pt !== null) ? Number(pt.y) : Number(pt));
                     } catch (_) {}
                 }
-                if (Array.isArray(kurve) && kurve.length > 0 && typeof window.findePunkte === 'function' && s) {
+                if (Array.isArray(kurve) && kurve.length > 0 && (typeof window.findeLandschaftsPunkte === 'function' || typeof window.findePunkte === 'function') && s) {
                     const pCount = (s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? parseInt(s.peaks, 10) : 4;
                     const vCount = (s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? parseInt(s.valleys, 10) : 2;
-                    const peaks = window.findePunkte(kurve, pCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'gipfel')
-                        .map(p => ({ ...p, kind: 'peak' }));
-                    const valleys = window.findePunkte(kurve, vCount, parseInt(s.spacing, 10) || 35, parseInt(s.sensibilitaet, 10) || 0, 'tal')
-                        .map(p => ({ ...p, kind: 'valley' }));
-                    const all = peaks.concat(valleys).sort((a, b) => a.x - b.x).slice(0, 6);
+                    const spVal = parseInt(s.spacing, 10) || 35;
+                    const snVal = parseInt(s.sensibilitaet, 10) || 0;
+                    let all;
+                    if (typeof window.findeLandschaftsPunkte === 'function') {
+                        all = window.findeLandschaftsPunkte(kurve, { peaks: pCount, valleys: vCount, spacing: spVal, sensibilitaet: snVal }).all.slice(0, 6);
+                    } else {
+                        const peaks = window.findePunkte(kurve, pCount, spVal, snVal, 'gipfel').map(p => ({ ...p, kind: 'peak' }));
+                        const valleys = window.findePunkte(kurve, vCount, spVal, snVal, 'tal').map(p => ({ ...p, kind: 'valley' }));
+                        all = peaks.concat(valleys).sort((a, b) => a.x - b.x).slice(0, 6);
+                    }
                     if (all.length > 1) {
                         const baseVc = s.voiceCharacter !== undefined ? s.voiceCharacter : defaultBody.female;
                         chorList = all.map((p, idx) => {
@@ -1452,14 +1469,14 @@ window.getPopupHTML = function(pano) {
             <div id="vox-pano-panel-${pano.id}" style="display:none; margin-top:8px;"></div>
             <div id="prism-pano-panel-${pano.id}" style="display:none; margin-top:8px;"></div>
 
-            <div class="chimera-voice-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 8px 0; padding:6px 8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
-                <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
-                    <span>${t.jodel_voice_label || 'Stimme (M↔F)'}: <strong id="lbl-voice-${pano.id}" style="color:#00BFFF;">${Math.round(((s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25)) * 100)}%</strong></span>
-                    <input type="range" id="range_voice_${pano.id}" min="0" max="1" step="0.05" value="${s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="if(window.onPanoVoiceSliderChange) window.onPanoVoiceSliderChange('${pano.id}', parseFloat(this.value));">
+            <div class="chimera-voice-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:6px 0 8px 0; padding:8px; background:#141414; border:1px solid #333; font-size:10px; text-transform:uppercase; color:#ccc;">
+                <label style="flex:1; min-width:120px; display:flex; flex-direction:column; gap:6px;">
+                    <span style="display:flex; justify-content:space-between; gap:6px;"><span>${t.jodel_voice_label || 'Stimme (M↔F)'}</span><strong id="lbl-voice-${pano.id}" style="color:#00BFFF;">${Math.round(((s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25)) * 100)}%</strong></span>
+                    <input type="range" id="range_voice_${pano.id}" class="te-horiz-range" min="0" max="1" step="0.05" value="${s.voiceCharacter !== undefined ? s.voiceCharacter : 0.25}" oninput="if(window.onPanoVoiceSliderChange) window.onPanoVoiceSliderChange('${pano.id}', parseFloat(this.value));">
                 </label>
-                <label style="flex:1; min-width:110px; display:flex; flex-direction:column; gap:2px;">
-                    <span>${t.jodel_jump_label || 'Jodelsprung'}: <strong id="lbl-jump-${pano.id}" style="color:#00BFFF;">${Math.round(((s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70)) * 100)}%</strong></span>
-                    <input type="range" id="range_jump_${pano.id}" min="0" max="1" step="0.05" value="${s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70}" style="width:100%; accent-color:#FF6600; cursor:pointer;" oninput="window.activeSynth['${pano.id}'].jumpIntensity = parseFloat(this.value); document.getElementById('lbl-jump-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
+                <label style="flex:1; min-width:120px; display:flex; flex-direction:column; gap:6px;">
+                    <span style="display:flex; justify-content:space-between; gap:6px;"><span>${t.jodel_jump_label || 'Jodelsprung'}</span><strong id="lbl-jump-${pano.id}" style="color:#00BFFF;">${Math.round(((s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70)) * 100)}%</strong></span>
+                    <input type="range" id="range_jump_${pano.id}" class="te-horiz-range" min="0" max="1" step="0.05" value="${s.jumpIntensity !== undefined ? s.jumpIntensity : 0.70}" oninput="window.activeSynth['${pano.id}'].jumpIntensity = parseFloat(this.value); document.getElementById('lbl-jump-${pano.id}').innerText = Math.round(this.value*100)+'%'; if(window.invalidatePanoJodelSequence) window.invalidatePanoJodelSequence('${pano.id}');">
                 </label>
                 <button type="button" id="btn-hq-wasm-${pano.id}" onclick="window.renderPanoHqCache('${pano.id}')" title="${escapeUiHtml(uiT('btn_hq_tooltip', 'Optional: Volle Chimera-WASM-Qualität einmalig im Hintergrund rendern & cachen'))}" style="padding:5px 8px; background:#1a1c20; border:1px solid #444; color:#e5e0d8; font-size:9px; font-weight:bold; cursor:pointer; white-space:nowrap;">${escapeUiHtml(uiT('btn_hq_wasm', 'HQ WASM'))}</button>
             </div>

@@ -405,9 +405,13 @@
         }
 
         const s = getPanoSynthSettings(panoId);
-        const topGipfel = root.findePunkte(daten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
-        const tiefeTaeler = root.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal');
-        let allePunkte = topGipfel.concat(tiefeTaeler);
+        const ptsResExp = typeof root.findeLandschaftsPunkte === 'function'
+            ? root.findeLandschaftsPunkte(daten.kurve_y, s)
+            : {
+                all: root.findePunkte(daten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel')
+                    .concat(root.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal'))
+            };
+        let allePunkte = (ptsResExp.all || []).slice();
         if (allePunkte.length === 0) {
             alert((root.solT ? root.solT('err_no_peaks_wav', 'Mit diesen Einstellungen wurden keine Gipfel/Täler für den Export gefunden.') : 'Mit diesen Einstellungen wurden keine Gipfel/Täler für den Export gefunden.'));
             return;
@@ -871,9 +875,13 @@
         }
 
         const s = getPanoSynthSettings(panoId);
-        const topGipfel = root.findePunkte(daten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
-        const tiefeTaeler = root.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal');
-        let allePunkte = topGipfel.concat(tiefeTaeler);
+        const ptsResExp = typeof root.findeLandschaftsPunkte === 'function'
+            ? root.findeLandschaftsPunkte(daten.kurve_y, s)
+            : {
+                all: root.findePunkte(daten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel')
+                    .concat(root.findePunkte(daten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal'))
+            };
+        let allePunkte = (ptsResExp.all || []).slice();
         if (allePunkte.length === 0) {
             alert((root.solT ? root.solT('err_no_points_midi', 'Mit diesen Einstellungen wurden keine Punkte für MIDI gefunden.') : 'Mit diesen Einstellungen wurden keine Punkte für MIDI gefunden.'));
             return;

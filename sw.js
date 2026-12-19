@@ -8,7 +8,7 @@
  *  - sol-tiles-v1   : OpenStreetMap Kartenausschnitte (mit Offline-Grid-Placeholder)
  */
 
-const SHELL_CACHE = 'sol-shell-v11';
+const SHELL_CACHE = 'sol-shell-v12';
 const RUNTIME_CACHE = 'sol-runtime-v1';
 const DATA_CACHE = 'sol-data-v1';
 const TILES_CACHE = 'sol-tiles-v1';
@@ -18,25 +18,25 @@ const SHELL_ASSETS = [
     './',
     './index.html',
     './manifest.webmanifest',
-    './style.css?v=24',
-    './warmSynthEngine.js?v=5',
+    './style.css?v=25',
+    './warmSynthEngine.js?v=6',
     './experimental/chimera-jodel/dist/chimera-anatomy.js?v=4',
-    './experimental/chimera-jodel/chimera-jodel-bridge.js?v=24',
+    './experimental/chimera-jodel/chimera-jodel-bridge.js?v=25',
     './experimental/chimera-jodel/dist/chimera.wasm',
     './experimental/chimera-jodel/dist/chimera-worklet.js',
     './experimental/chimera-jodel/dist/chimera-samples.bin',
     './config.js?v=7',
     './lang.js?v=13',
-    './exporter.js?v=4',
+    './exporter.js?v=5',
     './api.js?v=17',
-    './audio.js?v=20',
+    './audio.js?v=21',
     './relief.js?v=2',
     './midi.js?v=2',
-    './prismChordEngine.js?v=3',
+    './prismChordEngine.js?v=4',
     './prismSynthEngine.js?v=2',
-    './prismVisualiser.js?v=4',
-    './prismAppBridge.js?v=4',
-    './ui.js?v=30',
+    './prismVisualiser.js?v=5',
+    './prismAppBridge.js?v=5',
+    './ui.js?v=31',
     './pwa.js?v=3',
     './yodel-engine.js',
     './Logo.png',
