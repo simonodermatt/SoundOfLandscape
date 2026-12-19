@@ -1248,34 +1248,62 @@ button.play-btn:hover {
     }
 }
 
-/* Quick Rack Range Slider */
+/* Stitch / TE Hardware Range Sliders (rectangular caps on sharp rail) */
 .te-horiz-range {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: 6px;
-    background: #2a2a2a;
+    height: 22px;
+    background: transparent;
     outline: none;
     cursor: pointer;
+    margin: 0;
+    padding: 0;
+}
+
+.te-horiz-range::-webkit-slider-runnable-track {
+    width: 100%;
+    height: 6px;
+    background: #2a2a2a;
+    border: 1px solid #111111;
+    border-radius: 0;
+}
+
+.te-horiz-range::-moz-range-track {
+    width: 100%;
+    height: 6px;
+    background: #2a2a2a;
+    border: 1px solid #111111;
+    border-radius: 0;
 }
 
 .te-horiz-range::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 16px;
+    width: 14px;
     height: 20px;
+    margin-top: -8px;
     background: #ff6600;
     border: 1px solid #111111;
+    border-radius: 0;
     box-shadow: 2px 2px 0 #000000;
     cursor: pointer;
 }
 
 .te-horiz-range::-moz-range-thumb {
-    width: 16px;
+    width: 14px;
     height: 20px;
     background: #ff6600;
     border: 1px solid #111111;
     border-radius: 0;
     box-shadow: 2px 2px 0 #000000;
     cursor: pointer;
+}
+
+.te-horiz-range.te-horiz-range-cyan::-webkit-slider-thumb {
+    background: #00BFFF;
+}
+
+.te-horiz-range.te-horiz-range-cyan::-moz-range-thumb {
+    background: #00BFFF;
 }

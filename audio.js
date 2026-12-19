@@ -73,47 +73,174 @@ window.findeSchnittpunkte = function(kurve, numLines, maxHoehe) {
     return punkte;
 };
 
-window.findePunkte = function(kurve, maxAnzahl, minAbstand, sensibilitaet, typ) {
-    if (!kurve || kurve.length === 0) return [];
-    
-    let punkte = [];
-    let windowRange = Math.max(1, sensibilitaet + 2); // Etwas Puffer fürs Rauschen
-    let maxY = Math.max(...kurve); 
-    let minY = Math.min(...kurve);
-    let span = maxY - minY || 1;
+// Glättung per Moving Average gegen Pixel-Rauschen bei sensibilitaet > 0
+function smoothCurveForDetection(kurve, sensibilitaet) {
+    const sens = Math.max(0, parseInt(sensibilitaet, 10) || 0);
+    const radius = Math.min(8, Math.floor(sens / 2));
+    if (radius <= 0 || kurve.length < radius * 2 + 3) return kurve;
+    const out = new Array(kurve.length);
+    for (let i = 0; i < kurve.length; i++) {
+        const lo = Math.max(0, i - radius);
+        const hi = Math.min(kurve.length - 1, i + radius);
+        let sum = 0;
+        for (let k = lo; k <= hi; k++) sum += kurve[k];
+        out[i] = sum / (hi - lo + 1);
+    }
+    return out;
+}
 
-    for (let i = windowRange; i < kurve.length - windowRange; i++) {
-        let isPeak = true;   // In Pixeln: Kleinster Wert ist oben (Gipfel)
-        let isValley = true; // In Pixeln: Größter Wert ist unten (Tal)
-        
-        for (let j = 1; j <= windowRange; j++) {
-            // Umgekehrt: Gipfel = kleinerer Y-Wert als Nachbarn
-            if (kurve[i] > kurve[i-j] || kurve[i] > kurve[i+j]) isPeak = false;  
-            // Tal = größerer Y-Wert als Nachbarn
-            if (kurve[i] < kurve[i-j] || kurve[i] < kurve[i+j]) isValley = false;
+// Topografische Prominenz in % der Kurvenspannweite (kleines Y = Gipfel, großes Y = Tal)
+function computePointProminence(arr, idx, isPeak, span) {
+    const val = arr[idx];
+    const safeSpan = span || 1;
+    if (isPeak) {
+        let leftMaxY = val;
+        for (let k = idx - 1; k >= 0; k--) {
+            if (arr[k] < val) break;
+            if (arr[k] > leftMaxY) leftMaxY = arr[k];
         }
-        
-        if ((typ === 'gipfel' && isPeak) || (typ === 'tal' && isValley)) {
-            // Relativhöhe umkehren, damit ein Gipfel (kleines Y) die höchste relative "Höhe" (100%) bekommt
-            let hoehe = ((maxY - kurve[i]) / span) * 100;
-            punkte.push({ x: i, y: kurve[i], hoehe: hoehe });
+        let rightMaxY = val;
+        for (let k = idx + 1; k < arr.length; k++) {
+            if (arr[k] < val) break;
+            if (arr[k] > rightMaxY) rightMaxY = arr[k];
+        }
+        const keyColY = Math.min(leftMaxY, rightMaxY);
+        return Math.max(0, ((keyColY - val) / safeSpan) * 100);
+    } else {
+        let leftMinY = val;
+        for (let k = idx - 1; k >= 0; k--) {
+            if (arr[k] > val) break;
+            if (arr[k] < leftMinY) leftMinY = arr[k];
+        }
+        let rightMinY = val;
+        for (let k = idx + 1; k < arr.length; k++) {
+            if (arr[k] > val) break;
+            if (arr[k] < rightMinY) rightMinY = arr[k];
+        }
+        const keyColY = Math.max(leftMinY, rightMinY);
+        return Math.max(0, ((val - keyColY) / safeSpan) * 100);
+    }
+}
+
+function getScaledMinSpacing(kurveLen, rawSpacing) {
+    const sp = Math.max(0, Number(rawSpacing) || 0);
+    if (sp <= 0 || kurveLen <= 0) return 1;
+    // Referenzbreite 2500 px -> Abstand bleibt unabhängig von der Kurvenauflösung gleich
+    return Math.max(1, Math.round((sp / 2500) * kurveLen));
+}
+
+function collectProminentCandidates(kurve, sensibilitaet, typ) {
+    if (!Array.isArray(kurve) || kurve.length < 3) return [];
+    const smoothed = smoothCurveForDetection(kurve, sensibilitaet);
+    const windowRange = Math.max(1, Math.min(Math.floor((smoothed.length - 1) / 2), (parseInt(sensibilitaet, 10) || 0) + 2));
+
+    let maxY = -Infinity;
+    let minY = Infinity;
+    for (let i = 0; i < kurve.length; i++) {
+        if (kurve[i] > maxY) maxY = kurve[i];
+        if (kurve[i] < minY) minY = kurve[i];
+    }
+    const span = (maxY - minY) || 1;
+    const candidates = [];
+
+    for (let i = windowRange; i < smoothed.length - windowRange; i++) {
+        let isPeak = true;
+        let isValley = true;
+        const v = smoothed[i];
+        for (let j = 1; j <= windowRange; j++) {
+            if (v > smoothed[i - j] || v > smoothed[i + j]) isPeak = false;
+            if (v < smoothed[i - j] || v < smoothed[i + j]) isValley = false;
+        }
+        // Plateaus deduplizieren: nur strikt linker oder höherer Punkt
+        if (isPeak && i > 0 && v === smoothed[i - 1]) isPeak = false;
+        if (isValley && i > 0 && v === smoothed[i - 1]) isValley = false;
+
+        if ((typ === 'gipfel' || typ === 'both') && isPeak) {
+            const rawY = kurve[i];
+            candidates.push({
+                x: i,
+                y: rawY,
+                hoehe: ((maxY - rawY) / span) * 100,
+                prominence: computePointProminence(smoothed, i, true, span),
+                kind: 'peak'
+            });
+        }
+        if ((typ === 'tal' || typ === 'both') && isValley) {
+            const rawY = kurve[i];
+            candidates.push({
+                x: i,
+                y: rawY,
+                hoehe: ((maxY - rawY) / span) * 100,
+                prominence: computePointProminence(smoothed, i, false, span),
+                kind: 'valley'
+            });
         }
     }
+    return candidates;
+}
 
-    // Sortierung: Höchste Gipfel zuerst, tiefste Täler zuerst
-    if (typ === 'gipfel') punkte.sort((a, b) => b.hoehe - a.hoehe); 
-    else punkte.sort((a, b) => a.hoehe - b.hoehe); 
+window.findePunkte = function(kurve, maxAnzahl, minAbstand, sensibilitaet, typ) {
+    if (!kurve || kurve.length === 0 || maxAnzahl <= 0) return [];
+    const candidates = collectProminentCandidates(kurve, sensibilitaet, typ);
+    const scaledSpacing = getScaledMinSpacing(kurve.length, minAbstand);
 
-    let filtered = [];
-    for (let p of punkte) {
-        let tooClose = false;
-        for (let f of filtered) {
-            if (Math.abs(p.x - f.x) < minAbstand) { tooClose = true; break; }
-        }
-        if (!tooClose) filtered.push(p);
+    candidates.sort((a, b) => {
+        const dp = b.prominence - a.prominence;
+        if (Math.abs(dp) > 0.05) return dp;
+        return typ === 'gipfel' ? (b.hoehe - a.hoehe) : (a.hoehe - b.hoehe);
+    });
+
+    const filtered = [];
+    for (const p of candidates) {
+        if (filtered.some(f => Math.abs(p.x - f.x) < scaledSpacing)) continue;
+        filtered.push(p);
         if (filtered.length >= maxAnzahl) break;
     }
     return filtered;
+};
+
+/**
+ * Gemeinsame Gipfel- & Tal-Auswahl mit topografischer Prominenz, proportionalem Abstand
+ * und gegenseitiger Mindestdistanz zwischen Gelb (Gipfel) und Blau (Tal).
+ */
+window.findeLandschaftsPunkte = function(kurve, settings) {
+    const s = settings || {};
+    const maxPeaks = (s.peaks !== undefined && s.peaks !== null && !Number.isNaN(parseInt(s.peaks, 10))) ? Math.max(0, parseInt(s.peaks, 10)) : 4;
+    const maxValleys = (s.valleys !== undefined && s.valleys !== null && !Number.isNaN(parseInt(s.valleys, 10))) ? Math.max(0, parseInt(s.valleys, 10)) : 2;
+    const rawSpacing = Number.isFinite(Number(s.spacing)) ? Number(s.spacing) : 35;
+    const sens = Number.isFinite(Number(s.sensibilitaet ?? s.sensibility)) ? Number(s.sensibilitaet ?? s.sensibility) : 0;
+
+    if (!Array.isArray(kurve) || kurve.length < 3 || (maxPeaks === 0 && maxValleys === 0)) {
+        return { peaks: [], valleys: [], all: [] };
+    }
+
+    const candidates = collectProminentCandidates(kurve, sens, 'both');
+    const scaledSpacing = getScaledMinSpacing(kurve.length, rawSpacing);
+
+    candidates.sort((a, b) => {
+        const dp = b.prominence - a.prominence;
+        if (Math.abs(dp) > 0.05) return dp;
+        const ha = a.kind === 'peak' ? a.hoehe : (100 - a.hoehe);
+        const hb = b.kind === 'peak' ? b.hoehe : (100 - b.hoehe);
+        return hb - ha;
+    });
+
+    const peaks = [];
+    const valleys = [];
+    const all = [];
+
+    for (const p of candidates) {
+        if (p.kind === 'peak' && peaks.length >= maxPeaks) continue;
+        if (p.kind === 'valley' && valleys.length >= maxValleys) continue;
+        if (all.some(f => Math.abs(p.x - f.x) < scaledSpacing)) continue;
+        all.push(p);
+        if (p.kind === 'peak') peaks.push(p);
+        else valleys.push(p);
+        if (peaks.length >= maxPeaks && valleys.length >= maxValleys) break;
+    }
+
+    all.sort((a, b) => a.x - b.x);
+    return { peaks, valleys, all };
 };
 
 window.getSafeMasterVolume = function(candidate) {
@@ -396,9 +523,13 @@ window.playMultiPanorama = async function(panoId, dateiPfad, playSelectedPresets
             usesClassicSynth = true;
 
             const tonleiter = generateScale(s.scale, s.oktaven);
-            const topGipfel = window.findePunkte(playDaten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel');
-            const tiefeTaeler = window.findePunkte(playDaten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal');
-            let allePunkte = topGipfel.concat(tiefeTaeler);
+            const ptsRes = typeof window.findeLandschaftsPunkte === 'function'
+                ? window.findeLandschaftsPunkte(playDaten.kurve_y, s)
+                : {
+                    peaks: window.findePunkte(playDaten.kurve_y, s.peaks, s.spacing, s.sensibilitaet, 'gipfel'),
+                    valleys: window.findePunkte(playDaten.kurve_y, s.valleys, s.spacing, s.sensibilitaet, 'tal')
+                };
+            let allePunkte = (ptsRes.all || ptsRes.peaks.concat(ptsRes.valleys)).slice();
 
             if (allePunkte.length === 0) continue; 
             playedCount++;

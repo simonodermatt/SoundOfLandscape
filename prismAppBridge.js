@@ -119,7 +119,7 @@
             lng: (meta && meta.lng !== undefined) ? meta.lng : (daten ? daten.lng : undefined),
             titel: (meta && (meta.titel || meta.title)) || (daten && daten.titel) || `Panorama ${panoId}`,
             panoId,
-            maxAnchors: 12
+            maxAnchors: 24
         };
 
         const sourceData = daten || meta;
@@ -585,16 +585,16 @@
                     ${renderSoundButtons(cfg.sound, `data-pano-id="${escapeHtml(key)}"`)}
                 </div>
 
-                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:8px; padding:6px 8px; background:#14171c; border:1px solid #262a31; font-size:10px;">
-                    <label style="display:flex; align-items:center; gap:6px; flex:1; min-width:130px;">
-                        <span>BPM <strong id="prism-pano-bpm-val-${key}" style="color:#00BFFF;">${cfg.bpm}</strong></span>
-                        <input type="range" id="prism-pano-bpm-${key}" min="40" max="200" step="1" value="${cfg.bpm}" style="flex:1; accent-color:#FF6600; cursor:pointer;">
+                <div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; margin-bottom:8px; padding:8px; background:#14171c; border:1px solid #262a31; font-size:10px;">
+                    <label style="display:flex; flex-direction:column; gap:4px; flex:1; min-width:120px;">
+                        <span style="display:flex; justify-content:space-between; gap:6px;"><span>BPM</span><strong id="prism-pano-bpm-val-${key}" style="color:#00BFFF;">${cfg.bpm}</strong></span>
+                        <input type="range" id="prism-pano-bpm-${key}" class="te-horiz-range" min="40" max="200" step="1" value="${cfg.bpm}">
                     </label>
-                    <label style="display:flex; align-items:center; gap:6px; flex:1; min-width:120px;">
-                        <span>BEATS/PT <strong id="prism-pano-beats-val-${key}" style="color:#00BFFF;">${cfg.beatsPerChord}</strong></span>
-                        <input type="range" id="prism-pano-beats-${key}" min="1" max="8" step="1" value="${cfg.beatsPerChord}" style="flex:1; accent-color:#FF6600; cursor:pointer;">
+                    <label style="display:flex; flex-direction:column; gap:4px; flex:1; min-width:120px;">
+                        <span style="display:flex; justify-content:space-between; gap:6px;"><span>BEATS/PT</span><strong id="prism-pano-beats-val-${key}" style="color:#00BFFF;">${cfg.beatsPerChord}</strong></span>
+                        <input type="range" id="prism-pano-beats-${key}" class="te-horiz-range" min="1" max="8" step="1" value="${cfg.beatsPerChord}">
                     </label>
-                    <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+                    <label style="display:inline-flex; align-items:center; gap:5px; padding-bottom:4px; cursor:pointer;">
                         <input type="checkbox" id="prism-pano-loop-${key}" ${cfg.loop ? 'checked' : ''} style="accent-color:#FF6600;">
                         <span>LOOP</span>
                     </label>
@@ -605,7 +605,7 @@
                 <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
                     <button type="button" id="prism-pano-play-${key}" style="min-width:64px; padding:5px 10px; background:#FF6600; color:#111; border:1px solid #000; font-size:11px; font-weight:bold; cursor:pointer;">▶ PLAY</button>
                     <button type="button" id="prism-pano-restart-${key}" title="Neustart" style="padding:5px 8px; background:#181c22; color:#e5e0d8; border:1px solid #333; font-size:11px; cursor:pointer;">⏮</button>
-                    <input type="range" id="prism-pano-seek-${key}" min="0" max="10" step="0.05" value="0" style="flex:1; min-width:110px; accent-color:#00BFFF; cursor:pointer;">
+                    <input type="range" id="prism-pano-seek-${key}" class="te-horiz-range te-horiz-range-cyan" min="0" max="10" step="0.05" value="0" style="flex:1; min-width:110px;">
                     <span id="prism-pano-time-${key}" style="font-size:10px; color:#a1a1aa; min-width:74px; text-align:right;">0.0 / 0.0s</span>
                     <button type="button" id="prism-pano-midi-${key}" title="Prism MIDI (.mid) herunterladen" style="padding:5px 8px; background:#181c22; color:#7dffb0; border:1px solid #333; font-size:10px; font-weight:bold; cursor:pointer;">.MID</button>
                 </div>
@@ -1061,7 +1061,7 @@
                 <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
                     <button type="button" id="prism-vinyl-play" style="min-width:64px; padding:5px 10px; background:#FF6600; color:#111; border:1px solid #000; font-size:11px; font-weight:bold; cursor:pointer;">▶ PLAY</button>
                     <button type="button" id="prism-vinyl-restart" title="Neustart" style="padding:5px 8px; background:#181c22; color:#e5e0d8; border:1px solid #333; font-size:11px; cursor:pointer;">⏮</button>
-                    <input type="range" id="prism-vinyl-seek" min="0" max="36" step="0.05" value="0" style="flex:1; min-width:110px; accent-color:#00BFFF; cursor:pointer;">
+                    <input type="range" id="prism-vinyl-seek" class="te-horiz-range te-horiz-range-cyan" min="0" max="36" step="0.05" value="0" style="flex:1; min-width:110px;">
                     <span id="prism-vinyl-time" style="font-size:10px; color:#a1a1aa; min-width:74px; text-align:right;">0.0 / 0.0s</span>
                     <button type="button" id="prism-vinyl-midi" title="Prism Vinyl MIDI (.mid) herunterladen" style="padding:5px 8px; background:#181c22; color:#7dffb0; border:1px solid #333; font-size:10px; font-weight:bold; cursor:pointer;">.MID</button>
                 </div>

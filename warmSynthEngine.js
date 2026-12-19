@@ -401,9 +401,18 @@
             throw new Error("findePunkte() nicht verfügbar. Bitte audio.js einbinden.");
         }
 
-        const topGipfel = root.findePunkte(daten.kurve_y, isNaN(peaks) ? 4 : peaks, spacing, sensibilitaet, 'gipfel');
-        const tiefeTaeler = root.findePunkte(daten.kurve_y, isNaN(valleys) ? 2 : valleys, spacing, sensibilitaet, 'tal');
-        const allePunkte = topGipfel.concat(tiefeTaeler);
+        const ptsRes = typeof root.findeLandschaftsPunkte === 'function'
+            ? root.findeLandschaftsPunkte(daten.kurve_y, {
+                peaks: isNaN(peaks) ? 4 : peaks,
+                valleys: isNaN(valleys) ? 2 : valleys,
+                spacing,
+                sensibilitaet
+            })
+            : {
+                all: root.findePunkte(daten.kurve_y, isNaN(peaks) ? 4 : peaks, spacing, sensibilitaet, 'gipfel')
+                    .concat(root.findePunkte(daten.kurve_y, isNaN(valleys) ? 2 : valleys, spacing, sensibilitaet, 'tal'))
+            };
+        const allePunkte = (ptsRes.all || []).slice();
 
         if (allePunkte.length === 0) {
             if (typeof callbacks.onComplete === 'function') callbacks.onComplete(0);

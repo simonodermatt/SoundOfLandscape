@@ -395,6 +395,9 @@
         }
 
         if (!Array.isArray(target) && typeof target === 'object') {
+            if (target.is_relief && target.kurve_y_array !== undefined && target.kurve_y_array !== null) {
+                return extractCurveArray(target.kurve_y_array);
+            }
             if (target.kurve_y !== undefined && target.kurve_y !== null) {
                 return extractCurveArray(target.kurve_y);
             }
@@ -428,27 +431,58 @@
      */
     function detectLocalPoints(kurve, maxAnzahl, minAbstand, sensibilitaet, typ) {
         if (!Array.isArray(kurve) || kurve.length < 3 || maxAnzahl <= 0) return [];
-        const windowRange = Math.max(1, Math.min(Math.floor((kurve.length - 1) / 2), (parseInt(sensibilitaet, 10) || 0) + 2));
+        const sens = Math.max(0, parseInt(sensibilitaet, 10) || 0);
+        const radius = Math.min(8, Math.floor(sens / 2));
+        const smoothed = (radius > 0 && kurve.length >= radius * 2 + 3)
+            ? kurve.map((_, i) => {
+                const lo = Math.max(0, i - radius);
+                const hi = Math.min(kurve.length - 1, i + radius);
+                let sum = 0;
+                for (let k = lo; k <= hi; k++) sum += kurve[k];
+                return sum / (hi - lo + 1);
+            })
+            : kurve;
+        const windowRange = Math.max(1, Math.min(Math.floor((smoothed.length - 1) / 2), sens + 2));
         const { min: minY, max: maxY } = getArrayMinMax(kurve);
         const span = (maxY - minY) || 1;
-        const spacing = Math.max(1, parseInt(minAbstand, 10) || 1);
+        const rawSp = Math.max(0, Number(minAbstand) || 0);
+        const spacing = rawSp > 0 ? Math.max(1, Math.round((rawSp / 2500) * kurve.length)) : 1;
 
         const candidates = [];
-        for (let i = windowRange; i < kurve.length - windowRange; i++) {
+        for (let i = windowRange; i < smoothed.length - windowRange; i++) {
             let isPeak = true;
             let isValley = true;
+            const v = smoothed[i];
             for (let j = 1; j <= windowRange; j++) {
-                if (kurve[i] > kurve[i - j] || kurve[i] > kurve[i + j]) isPeak = false;
-                if (kurve[i] < kurve[i - j] || kurve[i] < kurve[i + j]) isValley = false;
+                if (v > smoothed[i - j] || v > smoothed[i + j]) isPeak = false;
+                if (v < smoothed[i - j] || v < smoothed[i + j]) isValley = false;
             }
+            if (isPeak && i > 0 && v === smoothed[i - 1]) isPeak = false;
+            if (isValley && i > 0 && v === smoothed[i - 1]) isValley = false;
             if ((typ === 'gipfel' && isPeak) || (typ === 'tal' && isValley)) {
+                const isPk = typ === 'gipfel';
+                let leftCol = v;
+                let rightCol = v;
+                for (let k = i - 1; k >= 0; k--) {
+                    if (isPk ? (smoothed[k] < v) : (smoothed[k] > v)) break;
+                    if (isPk ? (smoothed[k] > leftCol) : (smoothed[k] < leftCol)) leftCol = smoothed[k];
+                }
+                for (let k = i + 1; k < smoothed.length; k++) {
+                    if (isPk ? (smoothed[k] < v) : (smoothed[k] > v)) break;
+                    if (isPk ? (smoothed[k] > rightCol) : (smoothed[k] < rightCol)) rightCol = smoothed[k];
+                }
+                const keyCol = isPk ? Math.min(leftCol, rightCol) : Math.max(leftCol, rightCol);
+                const prom = Math.max(0, ((isPk ? (keyCol - v) : (v - keyCol)) / span) * 100);
                 const hoehe = ((maxY - kurve[i]) / span) * 100;
-                candidates.push({ x: i, y: kurve[i], hoehe });
+                candidates.push({ x: i, y: kurve[i], hoehe, prominence: prom });
             }
         }
 
-        if (typ === 'gipfel') candidates.sort((a, b) => b.hoehe - a.hoehe);
-        else candidates.sort((a, b) => a.hoehe - b.hoehe);
+        candidates.sort((a, b) => {
+            const dp = b.prominence - a.prominence;
+            if (Math.abs(dp) > 0.05) return dp;
+            return typ === 'gipfel' ? (b.hoehe - a.hoehe) : (a.hoehe - b.hoehe);
+        });
 
         const filtered = [];
         for (const p of candidates) {
@@ -553,9 +587,10 @@
             const dia3 = scale.length >= 7
                 ? (scale[(degIdx + 2) % scale.length] - scale[degIdx] + 12) % 12
                 : 4;
+            const isFlatHorizon = Boolean(settings && settings.isFlatHorizon);
             let suffix;
             if (kind === 'peak') {
-                if (hoehe >= 78 || (mutation >= 1.25 && hoehe >= 55)) {
+                if (!isFlatHorizon && (hoehe >= 78 || (mutation >= 1.25 && hoehe >= 55))) {
                     suffix = 'maj9';
                 } else if (hoehe >= 55) {
                     suffix = (scaleName === 'pentatonic' || scaleName === 'hirajoshi') ? 'add9' : 'maj7';
@@ -567,7 +602,7 @@
             } else {
                 if (dia3 === 4 && hoehe >= 30 && mutation >= 0.8) {
                     suffix = '7';
-                } else if (hoehe <= 20 && mutation >= 0.9) {
+                } else if (!isFlatHorizon && hoehe <= 20 && mutation >= 0.9) {
                     suffix = 'm9';
                 } else if (hoehe <= 50) {
                     suffix = 'm7';
@@ -642,7 +677,7 @@
             mutation: 1.0
         }, synthSettings || {});
         const ex = extra || {};
-        const maxAnchors = Math.max(2, parseInt(ex.maxAnchors, 10) || 12);
+        const maxAnchors = Math.max(2, parseInt(ex.maxAnchors, 10) || 24);
 
         const kurve = extractCurveArray(datenOrCurve);
         if (kurve.length === 0) {
@@ -676,28 +711,35 @@
         const sens = Number.isFinite(Number(s.sensibilitaet)) ? Math.max(0, parseInt(s.sensibilitaet, 10)) : 0;
         const gridLines = Number.isFinite(Number(s.gridLines)) ? Math.max(0, parseInt(s.gridLines, 10)) : 0;
 
-        const pointFinder = (typeof root.findePunkte === 'function') ? root.findePunkte : detectLocalPoints;
-        const rawPeaks = nPeaks > 0 ? pointFinder(kurve, nPeaks, spacing, sens, 'gipfel') : [];
-        const rawValleys = nValleys > 0 ? pointFinder(kurve, nValleys, spacing, sens, 'tal') : [];
+        const { min: curveMinY, max: curveMaxY } = getArrayMinMax(kurve);
+        const curveSpan = Math.max(0, curveMaxY - curveMinY);
+        const isFlatHorizon = Boolean(Math.abs(curveMaxY) > 100 && (curveSpan / Math.max(1, Math.abs(curveMaxY))) < 0.04);
+        const chordSettings = Object.assign({}, s, { isFlatHorizon });
 
-        const seenX = new Set();
         let merged = [];
-        rawPeaks.forEach(p => {
-            const rx = Math.round(p.x);
-            if (!seenX.has(rx)) {
-                seenX.add(rx);
-                merged.push({ x: p.x, y: p.y, hoehe: p.hoehe, kind: 'peak' });
-            }
-        });
-        rawValleys.forEach(v => {
-            const rx = Math.round(v.x);
-            if (!seenX.has(rx)) {
-                seenX.add(rx);
-                merged.push({ x: v.x, y: v.y, hoehe: v.hoehe, kind: 'valley' });
-            }
-        });
-
-        merged.sort((a, b) => a.x - b.x);
+        if (typeof root.findeLandschaftsPunkte === 'function') {
+            merged = root.findeLandschaftsPunkte(kurve, {
+                peaks: nPeaks,
+                valleys: nValleys,
+                spacing,
+                sensibilitaet: sens
+            }).all.map(p => ({ x: p.x, y: p.y, hoehe: p.hoehe, kind: p.kind }));
+        } else {
+            const pointFinder = (typeof root.findePunkte === 'function') ? root.findePunkte : detectLocalPoints;
+            const rawPeaks = nPeaks > 0 ? pointFinder(kurve, nPeaks, spacing, sens, 'gipfel') : [];
+            const rawValleys = nValleys > 0 ? pointFinder(kurve, nValleys, spacing, sens, 'tal') : [];
+            const scaledSp = Math.max(1, Math.round((spacing / 2500) * kurve.length));
+            const seen = [];
+            rawPeaks.map(p => ({ x: p.x, y: p.y, hoehe: p.hoehe, kind: 'peak', prominence: p.prominence || p.hoehe }))
+                .concat(rawValleys.map(v => ({ x: v.x, y: v.y, hoehe: v.hoehe, kind: 'valley', prominence: v.prominence || (100 - v.hoehe) })))
+                .sort((a, b) => b.prominence - a.prominence)
+                .forEach(pt => {
+                    if (!seen.some(f => Math.abs(pt.x - f.x) < scaledSp)) {
+                        seen.push(pt);
+                    }
+                });
+            merged = seen.sort((a, b) => a.x - b.x);
+        }
 
         if (merged.length < 2 && gridLines > 0 && typeof root.findeSchnittpunkte === 'function') {
             const { max: maxY } = getArrayMinMax(kurve);
@@ -726,7 +768,7 @@
         let prevSymbol = null;
 
         merged.forEach((pt, idx) => {
-            const parsed = resolveAnchorChord(pt.hoehe, pt.kind, s, prevSymbol);
+            const parsed = resolveAnchorChord(pt.hoehe, pt.kind, chordSettings, prevSymbol);
             prevSymbol = parsed.symbol;
             parsedChords.push(parsed);
 

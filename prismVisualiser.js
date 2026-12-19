@@ -57,23 +57,32 @@
         function drawPanoramaBackdrop(w, h, pb, ts) {
             const curve = state.panoramaCurve;
             if (!curve || curve.length < 3) return;
-            const step = Math.max(1, Math.floor(curve.length / 400));
-            const ys = [];
+            const getCurveY = pt => {
+                if (typeof pt === 'number') return pt;
+                if (pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) return Number(pt.y);
+                return Number((pt && pt.rawY) || 0);
+            };
+            // minY / maxY über die gesamte Kurve berechnen (damit scharfe Gipfel nicht durch Downsampling verloren gehen)
             let minY = Infinity;
             let maxY = -Infinity;
-            for (let i = 0; i < curve.length; i += step) {
-                const pt = curve[i];
-                let y = 0;
-                if (typeof pt === 'number') y = pt;
-                else if (pt && pt.y !== undefined && Number.isFinite(Number(pt.y))) y = Number(pt.y);
-                else y = Number((pt && pt.rawY) || 0);
+            for (let i = 0; i < curve.length; i++) {
+                const y = getCurveY(curve[i]);
                 if (Number.isFinite(y)) {
-                    ys.push(y);
                     if (y < minY) minY = y;
                     if (y > maxY) maxY = y;
                 }
             }
-            if (ys.length < 2) return;
+            const step = Math.max(1, Math.floor(curve.length / 400));
+            const ys = [];
+            for (let i = 0; i < curve.length; i += step) {
+                const y = getCurveY(curve[i]);
+                if (Number.isFinite(y)) ys.push(y);
+            }
+            if (curve.length > 1) {
+                const lastY = getCurveY(curve[curve.length - 1]);
+                if (Number.isFinite(lastY)) ys[ys.length - 1] = lastY;
+            }
+            if (ys.length < 2 || !Number.isFinite(minY) || !Number.isFinite(maxY)) return;
             const span = (maxY - minY) || 1;
             const silhouetteYAtNorm = normX => {
                 const idx = Math.max(0, Math.min(ys.length - 1, Math.round(normX * (ys.length - 1))));
@@ -107,7 +116,12 @@
                         ? Math.max(0, Math.min(1, anchor.xNorm))
                         : (state.anchors.length > 1 ? i / (state.anchors.length - 1) : 0.5);
                     const ax = xNorm * w;
-                    const ay = silhouetteYAtNorm(xNorm);
+                    const anchorNormY = Number.isFinite(anchor.hoehe)
+                        ? Math.max(0, Math.min(1, anchor.hoehe / 100))
+                        : null;
+                    const ay = anchorNormY !== null
+                        ? (h - 18 - anchorNormY * (h * 0.28))
+                        : silhouetteYAtNorm(xNorm);
                     const color = anchor.kind === 'peak' ? '#FFD700' : '#00BFFF';
                     const isActive = i === activeIdx;
 
@@ -308,6 +322,7 @@
             ctx.lineJoin = 'round';
 
             const sampleFn = root.PrismChordEngine && root.PrismChordEngine.sampleVoiceMidi;
+            const voiceLabels = [];
             for (let v = 4; v >= 0; v--) {
                 const color = state.theme.voices[v] || state.theme.foreground;
                 ctx.beginPath();
@@ -351,14 +366,31 @@
                     }
                 }
 
-                // Live-Notenname
-                ctx.globalAlpha = 1;
-                ctx.shadowBlur = 0;
                 const rounded = Math.round(currentMidi);
                 const noteStr = `${NOTE_NAMES[((rounded % 12) + 12) % 12]}${Math.floor(rounded / 12) - 1}`;
-                ctx.font = 'bold 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
-                ctx.fillText(noteStr, playheadX + 13, orbY - 8);
+                voiceLabels.push({ noteStr, y: orbY - 5, color });
             }
+
+            // Live-Notennamen sauber ohne Überlappung (z.B. bei Halbton-Abstand G5 / F#5)
+            voiceLabels.sort((a, b) => a.y - b.y);
+            const minLabelGap = 13;
+            for (let i = 1; i < voiceLabels.length; i++) {
+                if (voiceLabels[i].y - voiceLabels[i - 1].y < minLabelGap) {
+                    voiceLabels[i].y = voiceLabels[i - 1].y + minLabelGap;
+                }
+            }
+            const maxLabelY = h - 10;
+            if (voiceLabels.length > 0 && voiceLabels[voiceLabels.length - 1].y > maxLabelY) {
+                const shift = voiceLabels[voiceLabels.length - 1].y - maxLabelY;
+                voiceLabels.forEach(l => { l.y -= shift; });
+            }
+            ctx.globalAlpha = 1;
+            ctx.shadowBlur = 0;
+            ctx.font = 'bold 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
+            voiceLabels.forEach(l => {
+                ctx.fillStyle = l.color;
+                ctx.fillText(l.noteStr, playheadX + 13, Math.max(topPad + 6, l.y));
+            });
 
             ctx.shadowBlur = 0;
             ctx.globalAlpha = 1;
