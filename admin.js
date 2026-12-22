@@ -78,6 +78,22 @@
     let reliefBrushRadius = 25; // Standard Pinselgröße in Pixeln (10, 25, 50)
     let reliefHistory = []; // Undo-Historie für Pinselkorrekturen
     let originalPanoramaCurveY = null; // Ursprünglicher Scan-Zustand zum Zurücksetzen
+    let pendingRotatedBlob = null; // Gedrehtes Bild-Blob bis zum Speichern
+    let hasPendingRotatedUpload = false;
+    let rotatedObjectUrl = null;
+    let currentPanoramaSourceFilename = 'panorama.jpg';
+    let isAiScanning = false;
+    let ortLoadPromise = null;
+    let segformerSessionPromise = null;
+
+    // SegFormer ONNX Sky-Segmentation Konfiguration (lokales Modell, nicht in sw.js)
+    const SEGFORMER_MODEL_URL = 'experimental/sky-seg/segformer_b0_q8.onnx';
+    const ORT_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+    const SEGFORMER_INPUT_SIZE = 512;
+    const SEGFORMER_SKY_ID = 2;
+    const SEGFORMER_TREE_ID = 4;
+    const SEGFORMER_MEAN = [0.485, 0.456, 0.406];
+    const SEGFORMER_STD = [0.229, 0.224, 0.225];
 
     // DOM-Elemente
     const viewLoading = document.getElementById('view-loading');
@@ -124,6 +140,11 @@
     const inputPanoramaFile = document.getElementById('input-panorama-file');
     const uploadStatusBadge = document.getElementById('upload-status-badge');
     const btnRescanRelief = document.getElementById('btn-rescan-relief');
+    const btnRotateRelief = document.getElementById('btn-rotate-relief');
+    const scanMethodBadge = document.getElementById('scan-method-badge');
+    const scanWarningBadge = document.getElementById('scan-warning-badge');
+    const scanWarningText = document.getElementById('scan-warning-text');
+    const togglePeakPreview = document.getElementById('toggle-peak-preview');
     const scanFeedbackInfo = document.getElementById('scan-feedback-info');
     const scanCanvasWrapper = document.getElementById('scan-canvas-wrapper');
     const adminScanCanvas = document.getElementById('admin-scan-canvas');
@@ -716,6 +737,14 @@
         isDrawingRelief = false;
         lastDrawCoord = null;
         isProcessingImage = false;
+        isAiScanning = false;
+        pendingRotatedBlob = null;
+        hasPendingRotatedUpload = false;
+        currentPanoramaSourceFilename = 'panorama.jpg';
+        if (rotatedObjectUrl) {
+            try { URL.revokeObjectURL(rotatedObjectUrl); } catch(e) {}
+            rotatedObjectUrl = null;
+        }
         reliefHistory = [];
         originalPanoramaCurveY = null;
         if (btnUndoRelief) btnUndoRelief.disabled = true;
@@ -723,8 +752,295 @@
         if (uploadStatusBadge) uploadStatusBadge.classList.add('hidden');
         if (scanCanvasWrapper) scanCanvasWrapper.classList.add('hidden');
         if (btnRescanRelief) btnRescanRelief.classList.add('hidden');
+        if (btnRotateRelief) btnRotateRelief.classList.add('hidden');
+        if (scanMethodBadge) scanMethodBadge.classList.add('hidden');
+        if (scanWarningBadge) scanWarningBadge.classList.add('hidden');
+        if (scanWarningText) scanWarningText.innerText = '';
         if (scanFeedbackInfo) scanFeedbackInfo.innerText = '';
         if (mapCoordsDisplay) mapCoordsDisplay.innerText = 'Keine Koordinate gewählt';
+    }
+
+    function updateScanMethodBadge(method, elapsedMs = null, errorMsg = null) {
+        if (!scanMethodBadge) return;
+        scanMethodBadge.classList.remove('hidden');
+        if (method === 'ai') {
+            const msLabel = (typeof elapsedMs === 'number' && elapsedMs > 0) ? ` · ${Math.round(elapsedMs)} ms` : '';
+            scanMethodBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded border bg-emerald-950/70 text-emerald-300 border-emerald-700/70';
+            scanMethodBadge.innerText = `KI: SegFormer${msLabel}`;
+            scanMethodBadge.title = 'Semantische Himmel-Segmentierung (lokales ONNX-Modell)';
+        } else if (method === 'loading') {
+            scanMethodBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded border bg-blue-950/70 text-blue-300 border-blue-700/70 animate-pulse';
+            scanMethodBadge.innerText = 'KI lädt / scannt...';
+            scanMethodBadge.title = 'Lade ONNX Runtime & SegFormer-Modell';
+        } else if (method === 'stored') {
+            scanMethodBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded border bg-neutral-900 text-neutral-300 border-neutral-700';
+            scanMethodBadge.innerText = 'Gespeichertes Relief';
+            scanMethodBadge.title = 'Aus Datenbank geladen';
+        } else {
+            scanMethodBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded border bg-amber-950/70 text-amber-300 border-amber-700/70';
+            scanMethodBadge.innerText = 'Fallback: Klassisch';
+            scanMethodBadge.title = errorMsg ? `KI-Fallback aktiv (${errorMsg})` : 'Klassischer Helligkeits-Scanner';
+        }
+    }
+
+    function updateScanWarningUI(warning) {
+        if (!scanWarningBadge || !scanWarningText) return;
+        if (warning && String(warning).trim()) {
+            scanWarningText.innerText = warning;
+            scanWarningBadge.classList.remove('hidden');
+        } else {
+            scanWarningText.innerText = '';
+            scanWarningBadge.classList.add('hidden');
+        }
+    }
+
+    function ensureOrtRuntime() {
+        if (window.ort && typeof window.ort.InferenceSession !== 'undefined') {
+            if (window.ort.env && window.ort.env.wasm) {
+                window.ort.env.wasm.wasmPaths = ORT_CDN_BASE;
+                window.ort.env.wasm.numThreads = 1;
+            }
+            return Promise.resolve(window.ort);
+        }
+        if (ortLoadPromise) return ortLoadPromise;
+
+        ortLoadPromise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = `${ORT_CDN_BASE}ort.min.js`;
+            script.async = true;
+            script.crossOrigin = 'anonymous';
+            script.onload = () => {
+                if (window.ort && typeof window.ort.InferenceSession !== 'undefined') {
+                    if (window.ort.env && window.ort.env.wasm) {
+                        window.ort.env.wasm.wasmPaths = ORT_CDN_BASE;
+                        window.ort.env.wasm.numThreads = 1;
+                    }
+                    resolve(window.ort);
+                } else {
+                    ortLoadPromise = null;
+                    reject(new Error('onnxruntime-web wurde geladen, aber window.ort fehlt'));
+                }
+            };
+            script.onerror = () => {
+                ortLoadPromise = null;
+                reject(new Error('onnxruntime-web CDN nicht erreichbar'));
+            };
+            document.head.appendChild(script);
+        });
+        return ortLoadPromise;
+    }
+
+    async function loadSegformerSession() {
+        if (segformerSessionPromise) return segformerSessionPromise;
+        segformerSessionPromise = (async () => {
+            const ort = await ensureOrtRuntime();
+            const session = await ort.InferenceSession.create(SEGFORMER_MODEL_URL, {
+                executionProviders: ['wasm'],
+                graphOptimizationLevel: 'all'
+            });
+            return { ort, session };
+        })();
+
+        try {
+            return await segformerSessionPromise;
+        } catch (err) {
+            segformerSessionPromise = null;
+            throw err;
+        }
+    }
+
+    // Extrahiert die Baum-überbrückte Skyline + Orientierungswarnung aus SegFormer-Logits [1, 150, outH, outW]
+    function extractSkylineFromLogits(logitsData, numLabels, outH, outW, targetW, targetH) {
+        const planeSize = outH * outW;
+        const skyMask = new Uint8Array(planeSize);
+        const treeMask = new Uint8Array(planeSize);
+
+        for (let idx = 0; idx < planeSize; idx++) {
+            let bestClass = 0;
+            let bestVal = logitsData[idx];
+            for (let c = 1; c < numLabels; c++) {
+                const v = logitsData[c * planeSize + idx];
+                if (v > bestVal) {
+                    bestVal = v;
+                    bestClass = c;
+                }
+            }
+            if (bestClass === SEGFORMER_SKY_ID) skyMask[idx] = 1;
+            else if (bestClass === SEGFORMER_TREE_ID) treeMask[idx] = 1;
+        }
+
+        // Orientierungs-Check aus der 128×128 Himmel-Maske
+        const topBand = Math.max(1, Math.floor(outH / 4));
+        const sideBand = Math.max(1, Math.floor(outW / 4));
+        let totalSky = 0;
+        let topSkyCount = 0;
+        let leftSkyCount = 0;
+        let rightSkyCount = 0;
+
+        for (let y = 0; y < outH; y++) {
+            const rowOffset = y * outW;
+            for (let x = 0; x < outW; x++) {
+                if (skyMask[rowOffset + x]) {
+                    totalSky++;
+                    if (y < topBand) topSkyCount++;
+                    if (x < sideBand) leftSkyCount++;
+                    if (x >= outW - sideBand) rightSkyCount++;
+                }
+            }
+        }
+
+        const skyFrac = totalSky / planeSize;
+        const topSky = topSkyCount / (topBand * outW);
+        const leftSky = leftSkyCount / (outH * sideBand);
+        const rightSky = rightSkyCount / (outH * sideBand);
+
+        let warning = null;
+        if (skyFrac < 0.03) {
+            warning = 'Kein Himmel erkannt (evtl. gedreht oder sehr starker Nebel) – bitte prüfen oder 90° drehen.';
+        } else if (Math.max(leftSky, rightSky) > topSky + 0.18) {
+            warning = 'Bild evtl. quer/gedreht (mehr Himmel seitlich als oben erkannt) – bitte 90° drehen.';
+        }
+
+        // Baum-überbrückte Spalten-Suche von oben nach unten
+        const rawCols = new Float32Array(outW);
+        const maxTreeBridgeY = 0.65 * outH;
+        for (let x = 0; x < outW; x++) {
+            let lastSky = -1;
+            let firstNonSky = -1;
+            let nonStRun = 0;
+
+            for (let y = 0; y < outH; y++) {
+                const idx = y * outW + x;
+                const isSky = skyMask[idx] === 1;
+                const isTree = treeMask[idx] === 1;
+
+                if (isSky) {
+                    lastSky = y;
+                    nonStRun = 0;
+                } else {
+                    if (firstNonSky === -1) firstNonSky = y;
+                    if (!isTree && y < maxTreeBridgeY) {
+                        nonStRun++;
+                        if (nonStRun >= 3) break;
+                    }
+                }
+            }
+
+            if (lastSky >= 0) {
+                rawCols[x] = lastSky;
+            } else if (firstNonSky >= 0) {
+                rawCols[x] = firstNonSky;
+            } else {
+                rawCols[x] = outH * 0.5;
+            }
+        }
+
+        // Glättung mit Radius 1 im 128er-Raum
+        const smoothCols = new Float32Array(outW);
+        for (let x = 0; x < outW; x++) {
+            let sum = 0;
+            let count = 0;
+            for (let dx = -1; dx <= 1; dx++) {
+                const nx = x + dx;
+                if (nx >= 0 && nx < outW) {
+                    sum += rawCols[nx];
+                    count++;
+                }
+            }
+            smoothCols[x] = sum / count;
+        }
+
+        // Lineare Interpolation auf Zielbreite/-höhe
+        const scaleY = targetH / outH;
+        const curveY = new Array(targetW);
+        const maxColSrc = outW - 1;
+        const maxColDst = Math.max(1, targetW - 1);
+
+        for (let x = 0; x < targetW; x++) {
+            const srcX = (x / maxColDst) * maxColSrc;
+            const x0 = Math.floor(srcX);
+            const x1 = Math.min(maxColSrc, x0 + 1);
+            const t = srcX - x0;
+            const interp = smoothCols[x0] * (1 - t) + smoothCols[x1] * t;
+            const yVal = Math.round(interp * scaleY);
+            curveY[x] = Math.max(0, Math.min(targetH - 1, yVal));
+        }
+
+        return {
+            curveY,
+            warning,
+            stats: { skyFrac, topSky, leftSky, rightSky }
+        };
+    }
+
+    // Semantischer KI-Horizont-Scan via lokalem SegFormer-b0-q8 ONNX Modell (Fallback: autoScanRelief)
+    async function autoScanReliefAI(sourceEl, targetW, targetH, fallbackCtx = null) {
+        isAiScanning = true;
+        updateScanMethodBadge('loading');
+        const t0 = performance.now();
+
+        try {
+            const { ort, session } = await loadSegformerSession();
+
+            const prepCanvas = document.createElement('canvas');
+            prepCanvas.width = SEGFORMER_INPUT_SIZE;
+            prepCanvas.height = SEGFORMER_INPUT_SIZE;
+            const prepCtx = prepCanvas.getContext('2d');
+            prepCtx.drawImage(sourceEl, 0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE);
+            const rgba = prepCtx.getImageData(0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE).data;
+
+            const hw = SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE;
+            const inputData = new Float32Array(3 * hw);
+            for (let i = 0; i < hw; i++) {
+                const p = i * 4;
+                inputData[i] = (rgba[p] / 255.0 - SEGFORMER_MEAN[0]) / SEGFORMER_STD[0];
+                inputData[hw + i] = (rgba[p + 1] / 255.0 - SEGFORMER_MEAN[1]) / SEGFORMER_STD[1];
+                inputData[2 * hw + i] = (rgba[p + 2] / 255.0 - SEGFORMER_MEAN[2]) / SEGFORMER_STD[2];
+            }
+
+            const tensor = new ort.Tensor('float32', inputData, [1, 3, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE]);
+            const inputName = (session.inputNames && session.inputNames[0]) || 'pixel_values';
+            const results = await session.run({ [inputName]: tensor });
+            const outputName = (session.outputNames && session.outputNames[0]) || 'logits';
+            const output = results[outputName];
+            const dims = output.dims;
+            const numLabels = dims[1] || 150;
+            const outH = dims[2] || 128;
+            const outW = dims[3] || 128;
+
+            const extracted = extractSkylineFromLogits(output.data, numLabels, outH, outW, targetW, targetH);
+            const elapsedMs = performance.now() - t0;
+
+            return {
+                curveY: extracted.curveY,
+                method: 'ai',
+                warning: extracted.warning,
+                stats: extracted.stats,
+                elapsedMs,
+                error: null
+            };
+        } catch (err) {
+            console.warn('SegFormer KI-Scan fehlgeschlagen, nutze klassischen Fallback:', err);
+            let ctx = fallbackCtx;
+            if (!ctx) {
+                const tmpCanvas = document.createElement('canvas');
+                tmpCanvas.width = targetW;
+                tmpCanvas.height = targetH;
+                ctx = tmpCanvas.getContext('2d');
+                ctx.drawImage(sourceEl, 0, 0, targetW, targetH);
+            }
+            const curveY = autoScanRelief(ctx, targetW, targetH);
+            return {
+                curveY,
+                method: 'fallback',
+                warning: null,
+                stats: null,
+                elapsedMs: performance.now() - t0,
+                error: err && err.message ? err.message : String(err)
+            };
+        } finally {
+            isAiScanning = false;
+        }
     }
 
     // Relief- & Horizont-Scanner (autoScanRelief) nach bewährter Python-Backend Logik
@@ -841,6 +1157,34 @@
         ctx.stroke();
         ctx.shadowColor = 'transparent';
         ctx.shadowBlur = 0;
+
+        // Live-Vorschau der gelben Gipfel- und blauen Tal-Punkte (exakt wie in App/Prism)
+        const showPreviewDots = (!togglePeakPreview || togglePeakPreview.checked);
+        if (showPreviewDots && typeof window.findeLandschaftsPunkte === 'function' && curveY.length >= 3) {
+            const synthSettings = getCurrentFormSynthSettings();
+            const pts = window.findeLandschaftsPunkte(curveY, synthSettings);
+            const dotRadius = Math.max(4, Math.round(width / 280));
+            const outlineWidth = Math.max(1.5, dotRadius * 0.28);
+
+            const drawDotGroup = (arr, fillColor) => {
+                if (!Array.isArray(arr)) return;
+                arr.forEach(pt => {
+                    const px = pt.x * stepX;
+                    const py = curveY[Math.min(Math.max(0, Math.round(pt.x)), curveY.length - 1)];
+                    if (py === undefined) return;
+                    ctx.beginPath();
+                    ctx.arc(px, py, dotRadius, 0, Math.PI * 2);
+                    ctx.fillStyle = fillColor;
+                    ctx.fill();
+                    ctx.lineWidth = outlineWidth;
+                    ctx.strokeStyle = '#0a0a0a';
+                    ctx.stroke();
+                });
+            };
+
+            drawDotGroup(pts.valleys, '#00BFFF'); // Blau = Tal
+            drawDotGroup(pts.peaks, '#FFD700');   // Gelb = Gipfel
+        }
 
         // Vertikale Playhead-Linie & Leucht-Beacon zeichnen falls aktiv
         if (typeof playheadX === 'number' && !isNaN(playheadX)) {
@@ -1007,11 +1351,20 @@
         }
     }
 
-    // Verarbeitet Bildauswahl: Resizing, Skyline-Scan und Supabase Storage Upload
+    // Verarbeitet Bildauswahl: Resizing, KI-Skyline-Scan (SegFormer + Fallback) und Supabase Storage Upload
     async function handlePanoramaFileSelect(file) {
         if (!file) return;
 
+        const requestId = ++currentPreviewRequestId;
         isProcessingImage = true;
+        pendingRotatedBlob = null;
+        hasPendingRotatedUpload = false;
+        currentPanoramaSourceFilename = file.name || 'panorama.jpg';
+        if (rotatedObjectUrl) {
+            try { URL.revokeObjectURL(rotatedObjectUrl); } catch(e) {}
+            rotatedObjectUrl = null;
+        }
+        updateScanWarningUI(null);
         checkPanoramaFormReadiness();
 
         if (uploadStatusBadge) {
@@ -1020,10 +1373,13 @@
             uploadStatusBadge.innerText = 'Verarbeite Bild & skaliere...';
         }
         if (btnRescanRelief) btnRescanRelief.classList.add('hidden');
+        if (btnRotateRelief) btnRotateRelief.classList.add('hidden');
+        if (scanMethodBadge) scanMethodBadge.classList.add('hidden');
         if (scanFeedbackInfo) scanFeedbackInfo.innerText = `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
 
         const reader = new FileReader();
         reader.onerror = () => {
+            if (requestId !== currentPreviewRequestId) return;
             isProcessingImage = false;
             if (uploadStatusBadge) {
                 uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-red-950 text-red-400 border-red-800';
@@ -1036,6 +1392,7 @@
         reader.onload = (e) => {
             const img = new Image();
             img.onerror = () => {
+                if (requestId !== currentPreviewRequestId) return;
                 isProcessingImage = false;
                 if (uploadStatusBadge) {
                     uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-red-950 text-red-400 border-red-800';
@@ -1046,6 +1403,7 @@
             };
 
             img.onload = async () => {
+                if (requestId !== currentPreviewRequestId) return;
                 adminLoadedImage = img;
 
                 // Clientseitiges Skalieren auf maximal 2500px Breite
@@ -1065,9 +1423,14 @@
                 const offCtx = offscreenCanvas.getContext('2d');
                 offCtx.drawImage(img, 0, 0, targetW, targetH);
 
-                // Relief / Skyline scannen
-                if (uploadStatusBadge) uploadStatusBadge.innerText = 'Scanne Relief-Linie...';
-                const curveY = autoScanRelief(offCtx, targetW, targetH);
+                // Relief / Skyline per SegFormer-KI scannen (Fallback: klassischer Scanner)
+                if (uploadStatusBadge) uploadStatusBadge.innerText = 'Scanne Horizont mit KI (SegFormer)...';
+                const scanResult = await autoScanReliefAI(offscreenCanvas, targetW, targetH, offCtx);
+                if (requestId !== currentPreviewRequestId) return;
+
+                const curveY = scanResult.curveY;
+                updateScanMethodBadge(scanResult.method, scanResult.elapsedMs, scanResult.error);
+                updateScanWarningUI(scanResult.warning);
 
                 // Relief-State aktualisieren
                 currentPanoramaCurveY = curveY;
@@ -1077,10 +1440,11 @@
                 currentPanoramaWidth = targetW;
                 currentPanoramaHeight = targetH;
 
-                // Vorschau auf dem UI-Canvas zeichnen mit dicker roter Linie
+                // Vorschau auf dem UI-Canvas zeichnen mit roter Linie + Gipfel/Tal-Punkten
                 if (scanCanvasWrapper) scanCanvasWrapper.classList.remove('hidden');
                 drawReliefOverlay(adminScanCanvas, img, targetW, targetH, currentPanoramaCurveY);
                 if (btnRescanRelief) btnRescanRelief.classList.remove('hidden');
+                if (btnRotateRelief) btnRotateRelief.classList.remove('hidden');
 
                 // Hinweistext im Formularfeld (JSON.stringify erfolgt erst beim Speichern)
                 const arrayUrlInput = formEditRecord.querySelector('textarea[name="array_url"], input[name="array_url"]');
@@ -1099,6 +1463,7 @@
                 }
 
                 offscreenCanvas.toBlob(async (blob) => {
+                    if (requestId !== currentPreviewRequestId) return;
                     if (!blob) {
                         isProcessingImage = false;
                         if (uploadStatusBadge) {
@@ -1136,10 +1501,14 @@
                         }
 
                         if (uploadStatusBadge) {
-                            uploadStatusBadge.innerText = '✓ Bild hochgeladen & Horizont gescannt';
+                            uploadStatusBadge.innerText = scanResult.method === 'ai'
+                                ? '✓ Bild hochgeladen & per KI gescannt'
+                                : '✓ Bild hochgeladen & klassisch gescannt';
                             uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-emerald-950/80 text-emerald-400 border-emerald-800';
                         }
-                        showToast('Bild erfolgreich gespeichert und gescannt!');
+                        showToast(scanResult.method === 'ai'
+                            ? 'Bild gespeichert & Horizont per SegFormer-KI erkannt!'
+                            : 'Bild gespeichert (Fallback-Scanner aktiv).');
 
                     } catch (err) {
                         console.error("Storage Upload Fehler:", err);
@@ -1159,49 +1528,183 @@
         reader.readAsDataURL(file);
     }
 
-    // Erneuter Scan des aktuell geladenen Bildes
-    function handleRescanRelief() {
+    // Erneuter KI-Scan des aktuell geladenen Bildes
+    async function handleRescanRelief() {
         if (!adminLoadedImage) {
             showToast('Kein Bild zum Scannen vorhanden', 'warning');
             return;
         }
+        if (isAiScanning || isProcessingImage) return;
 
-        const MAX_WIDTH = 2500;
-        let targetW = adminLoadedImage.naturalWidth || adminLoadedImage.width;
-        let targetH = adminLoadedImage.naturalHeight || adminLoadedImage.height;
-        if (targetW > MAX_WIDTH) {
-            const ratio = MAX_WIDTH / targetW;
-            targetW = MAX_WIDTH;
-            targetH = Math.round(targetH * ratio);
+        const requestId = currentPreviewRequestId;
+        if (btnRescanRelief) btnRescanRelief.disabled = true;
+
+        try {
+            const MAX_WIDTH = 2500;
+            let targetW = adminLoadedImage.naturalWidth || adminLoadedImage.width;
+            let targetH = adminLoadedImage.naturalHeight || adminLoadedImage.height;
+            if (targetW > MAX_WIDTH) {
+                const ratio = MAX_WIDTH / targetW;
+                targetW = MAX_WIDTH;
+                targetH = Math.round(targetH * ratio);
+            }
+
+            const offscreenCanvas = document.createElement('canvas');
+            offscreenCanvas.width = targetW;
+            offscreenCanvas.height = targetH;
+            const offCtx = offscreenCanvas.getContext('2d');
+            offCtx.drawImage(adminLoadedImage, 0, 0, targetW, targetH);
+
+            if (scanFeedbackInfo) {
+                scanFeedbackInfo.innerText = 'Scanne Horizont mit SegFormer-KI...';
+            }
+
+            const scanResult = await autoScanReliefAI(offscreenCanvas, targetW, targetH, offCtx);
+            if (requestId !== currentPreviewRequestId) return;
+
+            const curveY = scanResult.curveY;
+            updateScanMethodBadge(scanResult.method, scanResult.elapsedMs, scanResult.error);
+            updateScanWarningUI(scanResult.warning);
+
+            currentPanoramaCurveY = curveY;
+            originalPanoramaCurveY = [...curveY];
+            reliefHistory = [];
+            if (btnUndoRelief) btnUndoRelief.disabled = true;
+            currentPanoramaWidth = targetW;
+            currentPanoramaHeight = targetH;
+
+            drawReliefOverlay(adminScanCanvas, adminLoadedImage, targetW, targetH, currentPanoramaCurveY);
+
+            const arrayUrlInput = formEditRecord.querySelector('textarea[name="array_url"], input[name="array_url"]');
+            if (arrayUrlInput) {
+                arrayUrlInput.value = `[Relief neu berechnet: ${curveY.length} Datenpunkte. Wird beim Speichern automatisch als JSON gespeichert.]`;
+            }
+
+            if (scanFeedbackInfo) {
+                scanFeedbackInfo.innerText = `${targetW}×${targetH}px | ${curveY.length} Punkte (${scanResult.method === 'ai' ? 'KI' : 'Klassisch'})`;
+            }
+
+            showToast(scanResult.method === 'ai'
+                ? 'Horizont per SegFormer-KI neu erkannt!'
+                : 'Horizont per Fallback-Scanner neu berechnet.');
+            checkPanoramaFormReadiness();
+        } finally {
+            if (btnRescanRelief) btnRescanRelief.disabled = false;
+        }
+    }
+
+    // Dreht das aktuell geladene Bild um 90° im Uhrzeigersinn, scannt neu und merkt Blob zum Re-Upload vor
+    async function handleRotatePanorama90() {
+        if (!adminLoadedImage) {
+            showToast('Kein Bild zum Drehen vorhanden', 'warning');
+            return;
+        }
+        if (isAiScanning || isProcessingImage) return;
+
+        if (isYodelPlaying) {
+            if (window.YodelEngine) window.YodelEngine.stop();
+            setYodelPlayingState(false);
+        }
+        if (window.ChimeraJodelSandbox) {
+            window.ChimeraJodelSandbox.stop();
+        }
+        if (isSynthPreviewPlaying) {
+            stopSynthPreviewAudio();
         }
 
-        const offscreenCanvas = document.createElement('canvas');
-        offscreenCanvas.width = targetW;
-        offscreenCanvas.height = targetH;
-        const offCtx = offscreenCanvas.getContext('2d');
-        offCtx.drawImage(adminLoadedImage, 0, 0, targetW, targetH);
-
-        const curveY = autoScanRelief(offCtx, targetW, targetH);
-        currentPanoramaCurveY = curveY;
-        originalPanoramaCurveY = [...curveY];
-        reliefHistory = [];
-        if (btnUndoRelief) btnUndoRelief.disabled = true;
-        currentPanoramaWidth = targetW;
-        currentPanoramaHeight = targetH;
-
-        drawReliefOverlay(adminScanCanvas, adminLoadedImage, targetW, targetH, currentPanoramaCurveY);
-
-        const arrayUrlInput = formEditRecord.querySelector('textarea[name="array_url"], input[name="array_url"]');
-        if (arrayUrlInput) {
-            arrayUrlInput.value = `[Relief neu berechnet: ${curveY.length} Datenpunkte. Wird beim Speichern automatisch als JSON gespeichert.]`;
-        }
-
-        if (scanFeedbackInfo) {
-            scanFeedbackInfo.innerText = `${targetW}×${targetH}px | ${curveY.length} Datenpunkte neu berechnet`;
-        }
-
-        showToast('Horizont neu berechnet! Zeichne im Canvas für manuelle Korrekturen.');
+        const requestId = currentPreviewRequestId;
+        isProcessingImage = true;
+        if (btnRotateRelief) btnRotateRelief.disabled = true;
+        if (btnRescanRelief) btnRescanRelief.disabled = true;
         checkPanoramaFormReadiness();
+
+        try {
+            const srcW = adminLoadedImage.naturalWidth || adminLoadedImage.width;
+            const srcH = adminLoadedImage.naturalHeight || adminLoadedImage.height;
+            const MAX_WIDTH = 2500;
+            let targetW = srcH;
+            let targetH = srcW;
+            if (targetW > MAX_WIDTH) {
+                const ratio = MAX_WIDTH / targetW;
+                targetW = MAX_WIDTH;
+                targetH = Math.round(targetH * ratio);
+            }
+
+            const rotCanvas = document.createElement('canvas');
+            rotCanvas.width = targetW;
+            rotCanvas.height = targetH;
+            const rotCtx = rotCanvas.getContext('2d');
+            rotCtx.translate(targetW, 0);
+            rotCtx.rotate(Math.PI / 2);
+            rotCtx.drawImage(adminLoadedImage, 0, 0, targetH, targetW);
+
+            const blob = await new Promise((resolve) => rotCanvas.toBlob(resolve, 'image/jpeg', 0.88));
+            if (!blob) throw new Error('Gedrehtes Bild konnte nicht erzeugt werden (CORS?)');
+            if (requestId !== currentPreviewRequestId) return;
+
+            if (rotatedObjectUrl) {
+                try { URL.revokeObjectURL(rotatedObjectUrl); } catch(e) {}
+                rotatedObjectUrl = null;
+            }
+            const objUrl = URL.createObjectURL(blob);
+            rotatedObjectUrl = objUrl;
+
+            const rotatedImg = await new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => reject(new Error('Gedrehtes Bild konnte nicht decodiert werden'));
+                img.src = objUrl;
+            });
+            if (requestId !== currentPreviewRequestId) return;
+
+            adminLoadedImage = rotatedImg;
+            pendingRotatedBlob = blob;
+            hasPendingRotatedUpload = true;
+
+            if (uploadStatusBadge) {
+                uploadStatusBadge.classList.remove('hidden');
+                uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-amber-950/70 text-amber-300 border-amber-700/70';
+                uploadStatusBadge.innerText = '↻ Bild 90° gedreht – wird beim Speichern hochgeladen';
+            }
+            if (scanFeedbackInfo) {
+                scanFeedbackInfo.innerText = 'Scanne gedrehtes Bild mit SegFormer-KI...';
+            }
+
+            const scanResult = await autoScanReliefAI(rotCanvas, targetW, targetH, rotCtx);
+            if (requestId !== currentPreviewRequestId) return;
+
+            const curveY = scanResult.curveY;
+            updateScanMethodBadge(scanResult.method, scanResult.elapsedMs, scanResult.error);
+            updateScanWarningUI(scanResult.warning);
+
+            currentPanoramaCurveY = curveY;
+            originalPanoramaCurveY = [...curveY];
+            reliefHistory = [];
+            if (btnUndoRelief) btnUndoRelief.disabled = true;
+            currentPanoramaWidth = targetW;
+            currentPanoramaHeight = targetH;
+
+            drawReliefOverlay(adminScanCanvas, rotatedImg, targetW, targetH, currentPanoramaCurveY);
+
+            const arrayUrlInput = formEditRecord.querySelector('textarea[name="array_url"], input[name="array_url"]');
+            if (arrayUrlInput) {
+                arrayUrlInput.value = `[Relief gedreht & neu gescannt: ${curveY.length} Datenpunkte. Wird beim Speichern hochgeladen & als JSON gespeichert.]`;
+            }
+
+            if (scanFeedbackInfo) {
+                scanFeedbackInfo.innerText = `${targetW}×${targetH}px | Gedreht & gescannt (${curveY.length} Punkte)`;
+            }
+
+            showToast('Bild um 90° gedreht & neu gescannt. Beim Speichern wird die gedrehte Datei hochgeladen.');
+        } catch (err) {
+            console.error('Fehler beim 90°-Drehen:', err);
+            showToast(`Drehen fehlgeschlagen: ${err.message}`, 'error');
+        } finally {
+            isProcessingImage = false;
+            if (btnRotateRelief) btnRotateRelief.disabled = false;
+            if (btnRescanRelief) btnRescanRelief.disabled = false;
+            checkPanoramaFormReadiness();
+        }
     }
 
     // Lädt ein bestehendes Panoramabild in den Canvas zur visuellen Kontrolle und Bearbeitung
@@ -1216,6 +1719,12 @@
             currentPanoramaWidth = img.naturalWidth || img.width;
             currentPanoramaHeight = img.naturalHeight || img.height;
             currentPanoramaCurveY = null;
+            pendingRotatedBlob = null;
+            hasPendingRotatedUpload = false;
+            try {
+                const urlName = String(imageUrl).split('/').pop().split('?')[0];
+                if (urlName) currentPanoramaSourceFilename = decodeURIComponent(urlName);
+            } catch (e) {}
 
             if (arrayUrl) {
                 try {
@@ -1251,9 +1760,12 @@
             if (requestId !== currentPreviewRequestId) return;
             if (scanCanvasWrapper) scanCanvasWrapper.classList.remove('hidden');
             if (btnRescanRelief) btnRescanRelief.classList.remove('hidden');
+            if (btnRotateRelief) btnRotateRelief.classList.remove('hidden');
+            updateScanMethodBadge(currentPanoramaCurveY ? 'stored' : 'fallback');
+            updateScanWarningUI(null);
             drawReliefOverlay(adminScanCanvas, img, currentPanoramaWidth, currentPanoramaHeight, currentPanoramaCurveY);
             if (scanFeedbackInfo) {
-                scanFeedbackInfo.innerText = `${currentPanoramaWidth}×${currentPanoramaHeight}px | Bereit für interaktive Korrekturen`;
+                scanFeedbackInfo.innerText = `${currentPanoramaWidth}×${currentPanoramaHeight}px | Bereit für KI-Scan, Drehen oder Pinsel-Korrektur`;
             }
         };
         img.onerror = () => {
@@ -2077,6 +2589,36 @@
         btnSaveModal.innerText = 'Speichere...';
 
         try {
+            // Falls das Bild im Modal um 90° gedreht wurde, zuerst die gedrehte Datei nach Storage hochladen
+            if (currentTable === 'panoramas' && hasPendingRotatedUpload && pendingRotatedBlob) {
+                btnSaveModal.innerText = 'Lade gedrehtes Bild hoch...';
+                const safeBase = String(currentPanoramaSourceFilename || 'panorama')
+                    .replace(/\.[^/.]+$/, '')
+                    .replace(/[^a-zA-Z0-9_-]/g, '_') || 'panorama';
+                const fileName = `${Date.now()}_${safeBase}_rot90.jpg`;
+                const filePath = `public/${fileName}`;
+
+                const { error: uploadError } = await supabase.storage
+                    .from('panorama-images')
+                    .upload(filePath, pendingRotatedBlob, {
+                        contentType: 'image/jpeg',
+                        upsert: true
+                    });
+                if (uploadError) throw uploadError;
+
+                const { data: urlData } = supabase.storage
+                    .from('panorama-images')
+                    .getPublicUrl(filePath);
+                const publicUrl = urlData.publicUrl;
+                payload['image_url'] = publicUrl;
+                const imageUrlInput = formEditRecord.querySelector('textarea[name="image_url"], input[name="image_url"]');
+                if (imageUrlInput) imageUrlInput.value = publicUrl;
+
+                pendingRotatedBlob = null;
+                hasPendingRotatedUpload = false;
+                btnSaveModal.innerText = 'Speichere...';
+            }
+
             if (modalMode === 'create') {
                 const { error } = await supabase.from(currentTable).insert(payload);
                 if (error) throw error;
@@ -2224,10 +2766,17 @@
         // Formular Absenden
         formEditRecord.addEventListener('submit', handleFormSubmit);
 
-        // Formular-Eingaben überwachen zur Freischaltung des Speichern-Buttons
-        formEditRecord.addEventListener('input', checkPanoramaFormReadiness);
+        // Formular-Eingaben überwachen zur Freischaltung des Speichern-Buttons + Live-Gipfel/Tal-Vorschau
+        formEditRecord.addEventListener('input', (e) => {
+            checkPanoramaFormReadiness();
+            const fieldName = e.target && e.target.name;
+            if (currentTable === 'panoramas' && adminLoadedImage && currentPanoramaCurveY &&
+                ['peaks', 'valleys', 'spacing', 'sensibility'].includes(fieldName)) {
+                drawReliefOverlay(adminScanCanvas, adminLoadedImage, currentPanoramaWidth, currentPanoramaHeight, currentPanoramaCurveY);
+            }
+        });
 
-        // Panorama Upload & Horizon-Rescan Event Listener
+        // Panorama Upload, KI-Rescan, 90°-Drehen & Gipfel/Tal-Vorschau Event Listener
         if (inputPanoramaFile) {
             inputPanoramaFile.addEventListener('change', (e) => {
                 const file = e.target.files && e.target.files[0];
@@ -2236,6 +2785,16 @@
         }
         if (btnRescanRelief) {
             btnRescanRelief.addEventListener('click', handleRescanRelief);
+        }
+        if (btnRotateRelief) {
+            btnRotateRelief.addEventListener('click', handleRotatePanorama90);
+        }
+        if (togglePeakPreview) {
+            togglePeakPreview.addEventListener('change', () => {
+                if (adminLoadedImage && currentPanoramaCurveY) {
+                    drawReliefOverlay(adminScanCanvas, adminLoadedImage, currentPanoramaWidth, currentPanoramaHeight, currentPanoramaCurveY);
+                }
+            });
         }
 
         // Canvas Interaktive Korrektur (Mouse & Touch Listener)
