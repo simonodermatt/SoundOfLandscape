@@ -707,6 +707,16 @@ window.openPanoModal = async function(pano) {
     window.currentOpenPano = pano;
     window.selectedProfilePanoId = pano.id;
 
+    // Header-Schloss ebenfalls direkt auf den aktuellen Panorama-Eintrag zeigen lassen
+    const headerLock = document.getElementById('admin-lock-btn');
+    if (headerLock) {
+        if (!pano.is_relief && pano.id !== undefined && pano.id !== null) {
+            headerLock.setAttribute('href', `admin.html?table=panoramas&edit=${encodeURIComponent(String(pano.id))}`);
+        } else {
+            headerLock.setAttribute('href', 'admin.html');
+        }
+    }
+
     if (!window.activeSynth) window.activeSynth = {};
     if (!window.activeSynth[pano.id]) {
         const intOr = (v, fb) => (v !== undefined && v !== null && v !== '' && !Number.isNaN(parseInt(v, 10))) ? parseInt(v, 10) : fb;
@@ -794,6 +804,10 @@ window.closePanoModal = function() {
         try { window.PrismAppBridge.onClosePano(); } catch (e) {}
     }
     window.currentOpenPano = null;
+    const headerLock = document.getElementById('admin-lock-btn');
+    if (headerLock) {
+        headerLock.setAttribute('href', 'admin.html');
+    }
     const host = document.getElementById('pano-synth-host');
     if (host) host.innerHTML = '';
     const emptyState = document.getElementById('synth-empty-state');

@@ -272,6 +272,9 @@
         }
     }
 
+    let isHandlingUserSession = false;
+    let hasResolvedInitialSession = false;
+
     const DEEP_LINK_STORAGE_KEY = 'sol_admin_deeplink';
 
     function captureDeepLinkFromUrl() {
@@ -280,7 +283,7 @@
             const table = params.get('table');
             const edit = params.get('edit');
             if (table || edit) {
-                const link = { table: table || 'panoramas', edit: edit !== null ? String(edit) : null };
+                const link = { table: table || 'panoramas', edit: edit !== null ? String(edit).trim() : null };
                 sessionStorage.setItem(DEEP_LINK_STORAGE_KEY, JSON.stringify(link));
                 return link;
             }
@@ -289,11 +292,13 @@
     }
 
     function readPendingDeepLink() {
+        const fromUrl = captureDeepLinkFromUrl();
+        if (fromUrl) return fromUrl;
         try {
             const raw = sessionStorage.getItem(DEEP_LINK_STORAGE_KEY);
             if (raw) return JSON.parse(raw);
         } catch (e) {}
-        return captureDeepLinkFromUrl();
+        return null;
     }
 
     function clearPendingDeepLink() {
@@ -304,6 +309,9 @@
             }
         } catch (e) {}
     }
+
+    // Deep-Link sofort beim Script-Start sichern (noch vor Auth/OAuth)
+    captureDeepLinkFromUrl();
 
     // 5. Authentifizierung & Rollenprüfung
     async function initAuth() {
@@ -330,8 +338,14 @@
         // Auf Login/Logout-Events lauschen
         supabase.auth.onAuthStateChange(async (event, newSession) => {
             if (event === 'SIGNED_IN' && newSession) {
+                if (hasResolvedInitialSession && currentAdminUser &&
+                    String(currentAdminUser.email || '').toLowerCase() === String(newSession.user.email || '').toLowerCase()) {
+                    return;
+                }
                 await handleUserSession(newSession.user);
             } else if (event === 'SIGNED_OUT') {
+                hasResolvedInitialSession = false;
+                isHandlingUserSession = false;
                 if (realtimeChannel) {
                     try { supabase.removeChannel(realtimeChannel); } catch(e) {}
                     realtimeChannel = null;
@@ -344,6 +358,8 @@
     }
 
     async function handleUserSession(user) {
+        if (isHandlingUserSession) return;
+        isHandlingUserSession = true;
         const userEmail = (user.email || '').toLowerCase().trim();
 
         try {
@@ -368,16 +384,11 @@
 
             // User autorisiert
             currentAdminUser = adminData;
+            hasResolvedInitialSession = true;
             currentUserRole = (adminData.role || 'normal').toLowerCase();
 
             setupDashboardHeader(userEmail, currentUserRole);
             setupSidebarNavigation(currentUserRole);
-
-            showView('dashboard');
-            showToast(`Willkommen, ${adminData.username || userEmail}!`);
-
-            // Realtime-Abonnement initialisieren
-            setupRealtimeSubscription();
 
             // Deep-Link aus Detailmaske (z.B. admin.html?table=panoramas&edit=69) auflösen
             const pendingLink = readPendingDeepLink();
@@ -388,16 +399,36 @@
                     initialTable = pendingLink.table;
                 }
             }
+
+            const hasEditTarget = Boolean(pendingLink && pendingLink.edit !== null && String(pendingLink.edit).trim() !== '');
+            if (!hasEditTarget) {
+                showView('dashboard');
+                showToast(`Willkommen, ${adminData.username || userEmail}!`);
+            }
+
+            // Realtime-Abonnement initialisieren
+            setupRealtimeSubscription();
+
             await switchTable(initialTable);
 
-            if (pendingLink && pendingLink.edit !== null && pendingLink.edit !== '') {
+            if (hasEditTarget) {
+                const editId = String(pendingLink.edit).trim();
                 clearPendingDeepLink();
                 const pk = TABLE_CONFIG[currentTable].pk;
-                const targetRecord = currentRecords.find(r => String(r[pk]) === String(pendingLink.edit));
+                let targetRecord = currentRecords.find(r => String(r[pk]).trim() === editId);
+                if (!targetRecord) {
+                    const { data: singleData } = await supabase
+                        .from(currentTable)
+                        .select('*')
+                        .eq(pk, editId)
+                        .maybeSingle();
+                    if (singleData) targetRecord = singleData;
+                }
+                showView('dashboard');
                 if (targetRecord) {
                     openRecordModal('edit', targetRecord);
                 } else {
-                    showToast(`Eintrag #${pendingLink.edit} in "${TABLE_CONFIG[currentTable].title}" nicht gefunden.`, 'error');
+                    showToast(`Eintrag #${editId} in "${TABLE_CONFIG[currentTable].title}" nicht gefunden.`, 'error');
                 }
             }
 
@@ -405,6 +436,8 @@
             console.error("Auth-Prüfung fehlgeschlagen:", err);
             deniedUserEmail.innerText = userEmail || 'Unbekannt';
             showView('denied');
+        } finally {
+            isHandlingUserSession = false;
         }
     }
 
