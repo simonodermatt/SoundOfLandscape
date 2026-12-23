@@ -379,7 +379,10 @@
                                 <div id="scan-canvas-overlay" class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/65 backdrop-blur-[1px] pointer-events-auto">
                                     <div class="w-8 h-8 rounded-full border-2 border-brand-orange/30 border-t-brand-orange animate-spin"></div>
                                     <div id="scan-canvas-overlay-text" class="text-xs font-mono font-semibold text-white">KI analysiert Horizont...</div>
-                                    <div id="scan-canvas-overlay-sub" class="text-[10px] font-mono text-neutral-300">Bitte kurz warten</div>
+                                    <div id="scan-canvas-overlay-sub" class="text-[10px] font-mono text-neutral-300">Läuft im Hintergrund · 0.0 s</div>
+                                    <button type="button" id="btn-cancel-ai-scan" class="mt-1 px-2.5 py-1 rounded border border-neutral-600 bg-neutral-900/90 hover:bg-neutral-800 text-[10px] font-mono text-neutral-200 transition-colors cursor-pointer">
+                                        Abbrechen
+                                    </button>
                                 </div>
                             </div>
                         </div>

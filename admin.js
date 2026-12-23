@@ -84,17 +84,18 @@
     let currentPanoramaSourceFilename = 'panorama.jpg';
     let isAiScanning = false;
     let isSegformerSessionReady = false;
-    let ortLoadPromise = null;
-    let segformerSessionPromise = null;
+    let skySegWorker = null;
+    let skySegWorkerReqId = 0;
+    let activeAiScanCancel = null;
+    let aiScanElapsedTimer = null;
+    let aiScanStartTime = 0;
+    let aiScanPhaseSub = 'Läuft im Hintergrund';
 
-    // SegFormer ONNX Sky-Segmentation Konfiguration (lokales Modell, nicht in sw.js)
+    // SegFormer ONNX Sky-Segmentation Konfiguration (Web Worker, lokales Modell, nicht in sw.js)
     const SEGFORMER_MODEL_URL = 'experimental/sky-seg/segformer_b0_q8.onnx';
-    const ORT_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+    const SKY_SEG_WORKER_URL = 'experimental/sky-seg/sky-seg-worker.js';
     const SEGFORMER_INPUT_SIZE = 512;
-    const SEGFORMER_SKY_ID = 2;
-    const SEGFORMER_TREE_ID = 4;
-    const SEGFORMER_MEAN = [0.485, 0.456, 0.406];
-    const SEGFORMER_STD = [0.229, 0.224, 0.225];
+    const SEGFORMER_SCAN_TIMEOUT_MS = 60000;
 
     // DOM-Elemente
     const viewLoading = document.getElementById('view-loading');
@@ -147,6 +148,7 @@
     const scanCanvasOverlay = document.getElementById('scan-canvas-overlay');
     const scanCanvasOverlayText = document.getElementById('scan-canvas-overlay-text');
     const scanCanvasOverlaySub = document.getElementById('scan-canvas-overlay-sub');
+    const btnCancelAiScan = document.getElementById('btn-cancel-ai-scan');
     const scanMethodBadge = document.getElementById('scan-method-badge');
     const scanWarningBadge = document.getElementById('scan-warning-badge');
     const scanWarningText = document.getElementById('scan-warning-text');
@@ -763,31 +765,54 @@
         if (scanWarningBadge) scanWarningBadge.classList.add('hidden');
         if (scanWarningText) scanWarningText.innerText = '';
         if (scanFeedbackInfo) scanFeedbackInfo.innerText = '';
+        if (typeof activeAiScanCancel === 'function') {
+            activeAiScanCancel(true);
+        }
         setAiScanningUI(false);
         if (mapCoordsDisplay) mapCoordsDisplay.innerText = 'Keine Koordinate gewählt';
     }
 
-    function waitForPaint() {
-        return new Promise((resolve) => {
-            requestAnimationFrame(() => setTimeout(resolve, 25));
-        });
+    function stopAiScanTimer() {
+        if (aiScanElapsedTimer) {
+            clearInterval(aiScanElapsedTimer);
+            aiScanElapsedTimer = null;
+        }
     }
 
-    function setAiScanningUI(active, phaseText = 'KI analysiert Horizont...', subText = 'Bitte kurz warten') {
-        if (scanCanvasOverlay) {
-            if (active) {
+    function updateAiScanElapsedText() {
+        const elapsedSec = Math.max(0, (performance.now() - aiScanStartTime) / 1000);
+        const formatted = elapsedSec.toFixed(1);
+        if (scanCanvasOverlaySub) {
+            scanCanvasOverlaySub.innerText = `${aiScanPhaseSub} · ${formatted} s`;
+        }
+        if (rescanReliefLabel && isAiScanning) {
+            rescanReliefLabel.innerText = `Scannt... ${Math.floor(elapsedSec)}s`;
+        }
+    }
+
+    function setAiScanningUI(active, phaseText = 'KI analysiert Horizont...', subText = 'Läuft im Hintergrund') {
+        if (active) {
+            aiScanPhaseSub = subText;
+            if (!aiScanElapsedTimer) {
+                aiScanStartTime = performance.now();
+                aiScanElapsedTimer = setInterval(updateAiScanElapsedText, 250);
+            }
+            if (scanCanvasOverlay) {
                 if (scanCanvasOverlayText) scanCanvasOverlayText.innerText = phaseText;
-                if (scanCanvasOverlaySub) scanCanvasOverlaySub.innerText = subText;
                 scanCanvasOverlay.classList.remove('hidden');
-            } else {
+            }
+            updateAiScanElapsedText();
+        } else {
+            stopAiScanTimer();
+            if (scanCanvasOverlay) {
                 scanCanvasOverlay.classList.add('hidden');
             }
         }
         if (rescanReliefIcon) {
             rescanReliefIcon.classList.toggle('animate-spin', active);
         }
-        if (rescanReliefLabel) {
-            rescanReliefLabel.innerText = active ? 'Scannt...' : 'KI-Scan';
+        if (rescanReliefLabel && !active) {
+            rescanReliefLabel.innerText = 'KI-Scan';
         }
         if (btnRescanRelief) {
             btnRescanRelief.disabled = active;
@@ -834,247 +859,163 @@
         }
     }
 
-    function ensureOrtRuntime() {
-        if (window.ort && typeof window.ort.InferenceSession !== 'undefined') {
-            if (window.ort.env && window.ort.env.wasm) {
-                window.ort.env.wasm.wasmPaths = ORT_CDN_BASE;
-                window.ort.env.wasm.numThreads = 1;
-            }
-            return Promise.resolve(window.ort);
+    function terminateSkySegWorker() {
+        if (skySegWorker) {
+            try { skySegWorker.terminate(); } catch (e) {}
+            skySegWorker = null;
         }
-        if (ortLoadPromise) return ortLoadPromise;
+        isSegformerSessionReady = false;
+    }
 
-        ortLoadPromise = new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = `${ORT_CDN_BASE}ort.min.js`;
-            script.async = true;
-            script.crossOrigin = 'anonymous';
-            script.onload = () => {
-                if (window.ort && typeof window.ort.InferenceSession !== 'undefined') {
-                    if (window.ort.env && window.ort.env.wasm) {
-                        window.ort.env.wasm.wasmPaths = ORT_CDN_BASE;
-                        window.ort.env.wasm.numThreads = 1;
-                    }
-                    resolve(window.ort);
-                } else {
-                    ortLoadPromise = null;
-                    reject(new Error('onnxruntime-web wurde geladen, aber window.ort fehlt'));
+    function getSkySegWorker() {
+        if (skySegWorker) return skySegWorker;
+        if (typeof Worker === 'undefined') {
+            throw new Error('Web Worker werden von diesem Browser nicht unterstützt');
+        }
+        skySegWorker = new Worker(SKY_SEG_WORKER_URL);
+        return skySegWorker;
+    }
+
+    function runSegformerInWorker(sourceEl, targetW, targetH) {
+        const worker = getSkySegWorker();
+        const requestId = ++skySegWorkerReqId;
+        const modelUrl = new URL(SEGFORMER_MODEL_URL, window.location.href).href;
+
+        const prepCanvas = document.createElement('canvas');
+        prepCanvas.width = SEGFORMER_INPUT_SIZE;
+        prepCanvas.height = SEGFORMER_INPUT_SIZE;
+        const prepCtx = prepCanvas.getContext('2d');
+        prepCtx.drawImage(sourceEl, 0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE);
+        const imageData = prepCtx.getImageData(0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE);
+        const rgbaBuffer = imageData.data.buffer;
+
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const timeoutId = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                terminateSkySegWorker();
+                reject(new Error('KI-Scan Zeitüberschreitung (60 s)'));
+            }, SEGFORMER_SCAN_TIMEOUT_MS);
+
+            const cleanup = () => {
+                clearTimeout(timeoutId);
+                worker.removeEventListener('message', onMessage);
+                worker.removeEventListener('error', onError);
+                if (activeAiScanCancel === cancelHandler) {
+                    activeAiScanCancel = null;
                 }
             };
-            script.onerror = () => {
-                ortLoadPromise = null;
-                reject(new Error('onnxruntime-web CDN nicht erreichbar'));
+
+            const cancelHandler = (silent = false) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                terminateSkySegWorker();
+                const cancelErr = new Error(silent ? 'Abgebrochen (Modal geschlossen)' : 'KI-Scan abgebrochen');
+                cancelErr.isCancelled = true;
+                reject(cancelErr);
             };
-            document.head.appendChild(script);
+
+            const onMessage = (event) => {
+                const msg = event.data;
+                if (!msg || msg.requestId !== requestId) return;
+
+                if (msg.type === 'status') {
+                    if (msg.phase === 'inferring' || msg.phase === 'extracting') {
+                        isSegformerSessionReady = true;
+                    }
+                    setAiScanningUI(true, msg.label || 'KI analysiert Horizont...', msg.sub || 'Läuft im Hintergrund');
+                    return;
+                }
+
+                if (msg.type === 'result') {
+                    if (settled) return;
+                    settled = true;
+                    isSegformerSessionReady = true;
+                    cleanup();
+                    const curveArr = Array.from(new Int32Array(msg.curveYBuffer));
+                    resolve({
+                        curveY: curveArr,
+                        warning: msg.warning || null,
+                        stats: msg.stats || null,
+                        elapsedMs: msg.elapsedMs || 0
+                    });
+                    return;
+                }
+
+                if (msg.type === 'error') {
+                    if (settled) return;
+                    settled = true;
+                    cleanup();
+                    reject(new Error(msg.message || 'SegFormer Worker Fehler'));
+                }
+            };
+
+            const onError = (errEvent) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                terminateSkySegWorker();
+                reject(new Error((errEvent && errEvent.message) || 'Web Worker konnte nicht ausgeführt werden'));
+            };
+
+            activeAiScanCancel = cancelHandler;
+            worker.addEventListener('message', onMessage);
+            worker.addEventListener('error', onError);
+
+            worker.postMessage(
+                {
+                    type: 'scan',
+                    requestId,
+                    modelUrl,
+                    rgbaBuffer,
+                    inputSize: SEGFORMER_INPUT_SIZE,
+                    targetW,
+                    targetH
+                },
+                [rgbaBuffer]
+            );
         });
-        return ortLoadPromise;
     }
 
-    async function loadSegformerSession() {
-        if (segformerSessionPromise) return segformerSessionPromise;
-        segformerSessionPromise = (async () => {
-            const ort = await ensureOrtRuntime();
-            const session = await ort.InferenceSession.create(SEGFORMER_MODEL_URL, {
-                executionProviders: ['wasm'],
-                graphOptimizationLevel: 'all'
-            });
-            isSegformerSessionReady = true;
-            return { ort, session };
-        })();
-
-        try {
-            return await segformerSessionPromise;
-        } catch (err) {
-            isSegformerSessionReady = false;
-            segformerSessionPromise = null;
-            throw err;
-        }
-    }
-
-    // Extrahiert die Baum-überbrückte Skyline + Orientierungswarnung aus SegFormer-Logits [1, 150, outH, outW]
-    function extractSkylineFromLogits(logitsData, numLabels, outH, outW, targetW, targetH) {
-        const planeSize = outH * outW;
-        const skyMask = new Uint8Array(planeSize);
-        const treeMask = new Uint8Array(planeSize);
-
-        for (let idx = 0; idx < planeSize; idx++) {
-            let bestClass = 0;
-            let bestVal = logitsData[idx];
-            for (let c = 1; c < numLabels; c++) {
-                const v = logitsData[c * planeSize + idx];
-                if (v > bestVal) {
-                    bestVal = v;
-                    bestClass = c;
-                }
-            }
-            if (bestClass === SEGFORMER_SKY_ID) skyMask[idx] = 1;
-            else if (bestClass === SEGFORMER_TREE_ID) treeMask[idx] = 1;
-        }
-
-        // Orientierungs-Check aus der 128×128 Himmel-Maske
-        const topBand = Math.max(1, Math.floor(outH / 4));
-        const sideBand = Math.max(1, Math.floor(outW / 4));
-        let totalSky = 0;
-        let topSkyCount = 0;
-        let leftSkyCount = 0;
-        let rightSkyCount = 0;
-
-        for (let y = 0; y < outH; y++) {
-            const rowOffset = y * outW;
-            for (let x = 0; x < outW; x++) {
-                if (skyMask[rowOffset + x]) {
-                    totalSky++;
-                    if (y < topBand) topSkyCount++;
-                    if (x < sideBand) leftSkyCount++;
-                    if (x >= outW - sideBand) rightSkyCount++;
-                }
-            }
-        }
-
-        const skyFrac = totalSky / planeSize;
-        const topSky = topSkyCount / (topBand * outW);
-        const leftSky = leftSkyCount / (outH * sideBand);
-        const rightSky = rightSkyCount / (outH * sideBand);
-
-        let warning = null;
-        if (skyFrac < 0.03) {
-            warning = 'Kein Himmel erkannt (evtl. gedreht oder sehr starker Nebel) – bitte prüfen oder 90° drehen.';
-        } else if (Math.max(leftSky, rightSky) > topSky + 0.18) {
-            warning = 'Bild evtl. quer/gedreht (mehr Himmel seitlich als oben erkannt) – bitte 90° drehen.';
-        }
-
-        // Baum-überbrückte Spalten-Suche von oben nach unten
-        const rawCols = new Float32Array(outW);
-        const maxTreeBridgeY = 0.65 * outH;
-        for (let x = 0; x < outW; x++) {
-            let lastSky = -1;
-            let firstNonSky = -1;
-            let nonStRun = 0;
-
-            for (let y = 0; y < outH; y++) {
-                const idx = y * outW + x;
-                const isSky = skyMask[idx] === 1;
-                const isTree = treeMask[idx] === 1;
-
-                if (isSky) {
-                    lastSky = y;
-                    nonStRun = 0;
-                } else {
-                    if (firstNonSky === -1) firstNonSky = y;
-                    if (!isTree && y < maxTreeBridgeY) {
-                        nonStRun++;
-                        if (nonStRun >= 3) break;
-                    }
-                }
-            }
-
-            if (lastSky >= 0) {
-                rawCols[x] = lastSky;
-            } else if (firstNonSky >= 0) {
-                rawCols[x] = firstNonSky;
-            } else {
-                rawCols[x] = outH * 0.5;
-            }
-        }
-
-        // Glättung mit Radius 1 im 128er-Raum
-        const smoothCols = new Float32Array(outW);
-        for (let x = 0; x < outW; x++) {
-            let sum = 0;
-            let count = 0;
-            for (let dx = -1; dx <= 1; dx++) {
-                const nx = x + dx;
-                if (nx >= 0 && nx < outW) {
-                    sum += rawCols[nx];
-                    count++;
-                }
-            }
-            smoothCols[x] = sum / count;
-        }
-
-        // Lineare Interpolation auf Zielbreite/-höhe
-        const scaleY = targetH / outH;
-        const curveY = new Array(targetW);
-        const maxColSrc = outW - 1;
-        const maxColDst = Math.max(1, targetW - 1);
-
-        for (let x = 0; x < targetW; x++) {
-            const srcX = (x / maxColDst) * maxColSrc;
-            const x0 = Math.floor(srcX);
-            const x1 = Math.min(maxColSrc, x0 + 1);
-            const t = srcX - x0;
-            const interp = smoothCols[x0] * (1 - t) + smoothCols[x1] * t;
-            const yVal = Math.round(interp * scaleY);
-            curveY[x] = Math.max(0, Math.min(targetH - 1, yVal));
-        }
-
-        return {
-            curveY,
-            warning,
-            stats: { skyFrac, topSky, leftSky, rightSky }
-        };
-    }
-
-    // Semantischer KI-Horizont-Scan via lokalem SegFormer-b0-q8 ONNX Modell (Fallback: autoScanRelief)
-    async function autoScanReliefAI(sourceEl, targetW, targetH, fallbackCtx = null) {
+    // Semantischer KI-Horizont-Scan via Web Worker (UI bleibt flüssig, kein "Seite antwortet nicht")
+    async function autoScanReliefAI(sourceEl, targetW, targetH, fallbackCtx = null, options = {}) {
+        const { fallbackOnCancel = false } = options;
         isAiScanning = true;
         const wasModelReady = isSegformerSessionReady;
         setAiScanningUI(
             true,
             wasModelReady ? 'KI analysiert Horizont...' : 'Lade SegFormer-KI (4,2 MB)...',
-            wasModelReady ? 'Berechne Skyline im Browser' : 'Erster Start dauert kurz'
+            'Läuft im Hintergrund'
         );
-        // Browser vor synchroner WASM-Initialisierung/Inferenz sicher neu zeichnen lassen
-        await waitForPaint();
         const t0 = performance.now();
 
         try {
-            const { ort, session } = await loadSegformerSession();
-
-            if (!wasModelReady) {
-                setAiScanningUI(true, 'KI analysiert Horizont...', 'Berechne Skyline im Browser');
-                await waitForPaint();
-            }
-
-            const prepCanvas = document.createElement('canvas');
-            prepCanvas.width = SEGFORMER_INPUT_SIZE;
-            prepCanvas.height = SEGFORMER_INPUT_SIZE;
-            const prepCtx = prepCanvas.getContext('2d');
-            prepCtx.drawImage(sourceEl, 0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE);
-            const rgba = prepCtx.getImageData(0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE).data;
-
-            const hw = SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE;
-            const inputData = new Float32Array(3 * hw);
-            for (let i = 0; i < hw; i++) {
-                const p = i * 4;
-                inputData[i] = (rgba[p] / 255.0 - SEGFORMER_MEAN[0]) / SEGFORMER_STD[0];
-                inputData[hw + i] = (rgba[p + 1] / 255.0 - SEGFORMER_MEAN[1]) / SEGFORMER_STD[1];
-                inputData[2 * hw + i] = (rgba[p + 2] / 255.0 - SEGFORMER_MEAN[2]) / SEGFORMER_STD[2];
-            }
-
-            const tensor = new ort.Tensor('float32', inputData, [1, 3, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE]);
-            const inputName = (session.inputNames && session.inputNames[0]) || 'pixel_values';
-            const results = await session.run({ [inputName]: tensor });
-            const outputName = (session.outputNames && session.outputNames[0]) || 'logits';
-            const output = results[outputName];
-            const dims = output.dims;
-            const numLabels = dims[1] || 150;
-            const outH = dims[2] || 128;
-            const outW = dims[3] || 128;
-
-            const extracted = extractSkylineFromLogits(output.data, numLabels, outH, outW, targetW, targetH);
-            const elapsedMs = performance.now() - t0;
-
+            const result = await runSegformerInWorker(sourceEl, targetW, targetH);
             return {
-                curveY: extracted.curveY,
+                curveY: result.curveY,
                 method: 'ai',
-                warning: extracted.warning,
-                stats: extracted.stats,
-                elapsedMs,
-                error: null
+                warning: result.warning,
+                stats: result.stats,
+                elapsedMs: result.elapsedMs || (performance.now() - t0),
+                error: null,
+                cancelled: false
             };
         } catch (err) {
-            console.warn('SegFormer KI-Scan fehlgeschlagen, nutze klassischen Fallback:', err);
+            if (err && err.isCancelled && !fallbackOnCancel) {
+                return {
+                    curveY: null,
+                    method: 'cancelled',
+                    warning: null,
+                    stats: null,
+                    elapsedMs: performance.now() - t0,
+                    error: null,
+                    cancelled: true
+                };
+            }
+            console.warn('SegFormer Worker KI-Scan fehlgeschlagen/abgebrochen, nutze klassischen Fallback:', err);
             let ctx = fallbackCtx;
             if (!ctx) {
                 const tmpCanvas = document.createElement('canvas');
@@ -1090,7 +1031,8 @@
                 warning: null,
                 stats: null,
                 elapsedMs: performance.now() - t0,
-                error: err && err.message ? err.message : String(err)
+                error: err && err.message ? err.message : String(err),
+                cancelled: Boolean(err && err.isCancelled)
             };
         } finally {
             isAiScanning = false;
@@ -1478,9 +1420,9 @@
                 const offCtx = offscreenCanvas.getContext('2d');
                 offCtx.drawImage(img, 0, 0, targetW, targetH);
 
-                // Relief / Skyline per SegFormer-KI scannen (Fallback: klassischer Scanner)
-                if (uploadStatusBadge) uploadStatusBadge.innerText = 'Scanne Horizont mit KI (SegFormer)...';
-                const scanResult = await autoScanReliefAI(offscreenCanvas, targetW, targetH, offCtx);
+                // Relief / Skyline per SegFormer-KI im Web Worker scannen (Fallback: klassischer Scanner)
+                if (uploadStatusBadge) uploadStatusBadge.innerText = 'Scanne Horizont mit KI (Hintergrund)...';
+                const scanResult = await autoScanReliefAI(offscreenCanvas, targetW, targetH, offCtx, { fallbackOnCancel: true });
                 if (requestId !== currentPreviewRequestId) return;
 
                 const curveY = scanResult.curveY;
@@ -1620,8 +1562,26 @@
                 scanFeedbackInfo.innerText = 'Scanne Horizont mit SegFormer-KI...';
             }
 
-            const scanResult = await autoScanReliefAI(offscreenCanvas, targetW, targetH, offCtx);
+            const scanResult = await autoScanReliefAI(offscreenCanvas, targetW, targetH, offCtx, { fallbackOnCancel: false });
             if (requestId !== currentPreviewRequestId) return;
+
+            if (scanResult.cancelled) {
+                updateScanMethodBadge(currentPanoramaCurveY ? 'stored' : 'fallback');
+                if (uploadStatusBadge) {
+                    if (hasPendingRotatedUpload) {
+                        uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-amber-950/70 text-amber-300 border-amber-700/70';
+                        uploadStatusBadge.innerText = '↻ Bild 90° gedreht – wird beim Speichern hochgeladen';
+                    } else {
+                        uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-neutral-800 text-neutral-300 border-neutral-700';
+                        uploadStatusBadge.innerText = 'KI-Scan abgebrochen';
+                    }
+                }
+                if (scanFeedbackInfo) {
+                    scanFeedbackInfo.innerText = `${currentPanoramaWidth}×${currentPanoramaHeight}px | KI-Scan abgebrochen (bisherige Linie behalten)`;
+                }
+                showToast('KI-Scan abgebrochen.', 'info');
+                return;
+            }
 
             const curveY = scanResult.curveY;
             updateScanMethodBadge(scanResult.method, scanResult.elapsedMs, scanResult.error);
@@ -1744,7 +1704,7 @@
                 scanFeedbackInfo.innerText = 'Scanne gedrehtes Bild mit SegFormer-KI...';
             }
 
-            const scanResult = await autoScanReliefAI(rotCanvas, targetW, targetH, rotCtx);
+            const scanResult = await autoScanReliefAI(rotCanvas, targetW, targetH, rotCtx, { fallbackOnCancel: true });
             if (requestId !== currentPreviewRequestId) return;
 
             const curveY = scanResult.curveY;
@@ -2862,6 +2822,13 @@
         }
         if (btnRotateRelief) {
             btnRotateRelief.addEventListener('click', handleRotatePanorama90);
+        }
+        if (btnCancelAiScan) {
+            btnCancelAiScan.addEventListener('click', () => {
+                if (typeof activeAiScanCancel === 'function') {
+                    activeAiScanCancel(false);
+                }
+            });
         }
         if (togglePeakPreview) {
             togglePeakPreview.addEventListener('change', () => {
