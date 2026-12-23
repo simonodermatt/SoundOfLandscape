@@ -272,8 +272,42 @@
         }
     }
 
+    const DEEP_LINK_STORAGE_KEY = 'sol_admin_deeplink';
+
+    function captureDeepLinkFromUrl() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const table = params.get('table');
+            const edit = params.get('edit');
+            if (table || edit) {
+                const link = { table: table || 'panoramas', edit: edit !== null ? String(edit) : null };
+                sessionStorage.setItem(DEEP_LINK_STORAGE_KEY, JSON.stringify(link));
+                return link;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function readPendingDeepLink() {
+        try {
+            const raw = sessionStorage.getItem(DEEP_LINK_STORAGE_KEY);
+            if (raw) return JSON.parse(raw);
+        } catch (e) {}
+        return captureDeepLinkFromUrl();
+    }
+
+    function clearPendingDeepLink() {
+        try { sessionStorage.removeItem(DEEP_LINK_STORAGE_KEY); } catch (e) {}
+        try {
+            if (window.location.search && window.history && window.history.replaceState) {
+                window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+            }
+        } catch (e) {}
+    }
+
     // 5. Authentifizierung & Rollenprüfung
     async function initAuth() {
+        captureDeepLinkFromUrl();
         showView('loading');
         await loadI18nTexts();
 
@@ -345,9 +379,27 @@
             // Realtime-Abonnement initialisieren
             setupRealtimeSubscription();
 
-            // Starte mit der ersten erlaubten Tabelle
-            const initialTable = (currentUserRole === 'superadmin') ? 'panoramas' : 'panoramas';
-            switchTable(initialTable);
+            // Deep-Link aus Detailmaske (z.B. admin.html?table=panoramas&edit=69) auflösen
+            const pendingLink = readPendingDeepLink();
+            let initialTable = 'panoramas';
+            if (pendingLink && pendingLink.table && TABLE_CONFIG[pendingLink.table]) {
+                const targetCfg = TABLE_CONFIG[pendingLink.table];
+                if (!targetCfg.superadminOnly || currentUserRole === 'superadmin') {
+                    initialTable = pendingLink.table;
+                }
+            }
+            await switchTable(initialTable);
+
+            if (pendingLink && pendingLink.edit !== null && pendingLink.edit !== '') {
+                clearPendingDeepLink();
+                const pk = TABLE_CONFIG[currentTable].pk;
+                const targetRecord = currentRecords.find(r => String(r[pk]) === String(pendingLink.edit));
+                if (targetRecord) {
+                    openRecordModal('edit', targetRecord);
+                } else {
+                    showToast(`Eintrag #${pendingLink.edit} in "${TABLE_CONFIG[currentTable].title}" nicht gefunden.`, 'error');
+                }
+            }
 
         } catch (err) {
             console.error("Auth-Prüfung fehlgeschlagen:", err);
