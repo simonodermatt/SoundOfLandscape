@@ -707,6 +707,16 @@ window.openPanoModal = async function(pano) {
     window.currentOpenPano = pano;
     window.selectedProfilePanoId = pano.id;
 
+    // Header-Schloss ebenfalls direkt auf den aktuellen Panorama-Eintrag zeigen lassen
+    const headerLock = document.getElementById('admin-lock-btn');
+    if (headerLock) {
+        if (!pano.is_relief && pano.id !== undefined && pano.id !== null) {
+            headerLock.setAttribute('href', `admin.html?table=panoramas&edit=${encodeURIComponent(String(pano.id))}`);
+        } else {
+            headerLock.setAttribute('href', 'admin.html');
+        }
+    }
+
     if (!window.activeSynth) window.activeSynth = {};
     if (!window.activeSynth[pano.id]) {
         const intOr = (v, fb) => (v !== undefined && v !== null && v !== '' && !Number.isNaN(parseInt(v, 10))) ? parseInt(v, 10) : fb;
@@ -794,6 +804,10 @@ window.closePanoModal = function() {
         try { window.PrismAppBridge.onClosePano(); } catch (e) {}
     }
     window.currentOpenPano = null;
+    const headerLock = document.getElementById('admin-lock-btn');
+    if (headerLock) {
+        headerLock.setAttribute('href', 'admin.html');
+    }
     const host = document.getElementById('pano-synth-host');
     if (host) host.innerHTML = '';
     const emptyState = document.getElementById('synth-empty-state');
@@ -1350,6 +1364,15 @@ window.getPopupHTML = function(pano) {
     const wavLabel = escapeUiHtml(uiT('btn_export_wav', 'WAV exportieren'));
     const midLabel = escapeUiHtml(uiT('btn_export_mid', 'MIDI exportieren'));
     const closeLabel = escapeUiHtml(uiT('btn_close_detail', 'Schliessen'));
+    const adminLabel = escapeUiHtml(uiT('btn_admin_edit', 'Im Admin bearbeiten'));
+    const adminLockHTML = (!isRelief && pano.id !== undefined && pano.id !== null)
+        ? `<a href="admin.html?table=panoramas&amp;edit=${encodeURIComponent(String(pano.id))}" title="${adminLabel}" aria-label="${adminLabel}" class="w-8 h-8 inline-flex items-center justify-center bg-surface-rack border border-border-hardware text-text-chalk hover:border-primary-container hover:text-primary-container cursor-pointer shrink-0">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                        </svg>
+                    </a>`
+        : '';
 
     return `
         <div class="popup-content">
@@ -1372,6 +1395,7 @@ window.getPopupHTML = function(pano) {
                             <path d="M19 10v9M16 16l3 3 3-3"/>
                         </svg>
                     </button>
+                    ${adminLockHTML}
                     <button type="button" id="btn-synth-esc-${pano.id}" onclick="window.closePanoModal()" title="${closeLabel}" aria-label="${closeLabel}" class="w-8 h-8 inline-flex items-center justify-center bg-hazard-red text-cavity-black border border-cavity-black font-label-micro font-bold cursor-pointer shadow-[1px_1px_0_#000] shrink-0">✕</button>
                 </div>
             </div>
