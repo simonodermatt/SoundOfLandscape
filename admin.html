@@ -311,12 +311,12 @@
                                 <input type="file" id="input-panorama-file" accept="image/*" class="hidden">
                             </label>
 
-                            <button type="button" id="btn-rescan-relief" class="hidden inline-flex items-center gap-1.5 px-3 py-2 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 rounded-lg text-xs border border-neutral-800 transition-colors cursor-pointer" title="Horizont mit SegFormer-KI neu erkennen">
-                                <svg class="w-3.5 h-3.5 text-brand-orange" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                                <span>KI-Scan</span>
+                            <button type="button" id="btn-rescan-relief" class="hidden inline-flex items-center gap-1.5 px-3 py-2 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 rounded-lg text-xs border border-neutral-800 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait" title="Horizont mit SegFormer-KI neu erkennen">
+                                <svg id="rescan-relief-icon" class="w-3.5 h-3.5 text-brand-orange" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                                <span id="rescan-relief-label">KI-Scan</span>
                             </button>
 
-                            <button type="button" id="btn-rotate-relief" class="hidden inline-flex items-center gap-1.5 px-3 py-2 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 rounded-lg text-xs border border-neutral-700 transition-colors cursor-pointer" title="Bild um 90° im Uhrzeigersinn drehen und Horizont neu scannen">
+                            <button type="button" id="btn-rotate-relief" class="hidden inline-flex items-center gap-1.5 px-3 py-2 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 rounded-lg text-xs border border-neutral-700 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait" title="Bild um 90° im Uhrzeigersinn drehen und Horizont neu scannen">
                                 <svg class="w-3.5 h-3.5 text-neutral-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582M20 12a8 8 0 11-2.343-5.657L20 9"/></svg>
                                 <span>90° Drehen</span>
                             </button>
@@ -376,6 +376,11 @@
                             </div>
                             <div class="relative flex items-center justify-center bg-neutral-950 p-1">
                                 <canvas id="admin-scan-canvas" class="max-w-full max-h-72 w-auto h-auto mx-auto block cursor-crosshair select-none touch-none shadow-sm"></canvas>
+                                <div id="scan-canvas-overlay" class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/65 backdrop-blur-[1px] pointer-events-auto">
+                                    <div class="w-8 h-8 rounded-full border-2 border-brand-orange/30 border-t-brand-orange animate-spin"></div>
+                                    <div id="scan-canvas-overlay-text" class="text-xs font-mono font-semibold text-white">KI analysiert Horizont...</div>
+                                    <div id="scan-canvas-overlay-sub" class="text-[10px] font-mono text-neutral-300">Bitte kurz warten</div>
+                                </div>
                             </div>
                         </div>
 

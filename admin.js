@@ -83,6 +83,7 @@
     let rotatedObjectUrl = null;
     let currentPanoramaSourceFilename = 'panorama.jpg';
     let isAiScanning = false;
+    let isSegformerSessionReady = false;
     let ortLoadPromise = null;
     let segformerSessionPromise = null;
 
@@ -140,7 +141,12 @@
     const inputPanoramaFile = document.getElementById('input-panorama-file');
     const uploadStatusBadge = document.getElementById('upload-status-badge');
     const btnRescanRelief = document.getElementById('btn-rescan-relief');
+    const rescanReliefIcon = document.getElementById('rescan-relief-icon');
+    const rescanReliefLabel = document.getElementById('rescan-relief-label');
     const btnRotateRelief = document.getElementById('btn-rotate-relief');
+    const scanCanvasOverlay = document.getElementById('scan-canvas-overlay');
+    const scanCanvasOverlayText = document.getElementById('scan-canvas-overlay-text');
+    const scanCanvasOverlaySub = document.getElementById('scan-canvas-overlay-sub');
     const scanMethodBadge = document.getElementById('scan-method-badge');
     const scanWarningBadge = document.getElementById('scan-warning-badge');
     const scanWarningText = document.getElementById('scan-warning-text');
@@ -757,10 +763,44 @@
         if (scanWarningBadge) scanWarningBadge.classList.add('hidden');
         if (scanWarningText) scanWarningText.innerText = '';
         if (scanFeedbackInfo) scanFeedbackInfo.innerText = '';
+        setAiScanningUI(false);
         if (mapCoordsDisplay) mapCoordsDisplay.innerText = 'Keine Koordinate gewählt';
     }
 
-    function updateScanMethodBadge(method, elapsedMs = null, errorMsg = null) {
+    function waitForPaint() {
+        return new Promise((resolve) => {
+            requestAnimationFrame(() => setTimeout(resolve, 25));
+        });
+    }
+
+    function setAiScanningUI(active, phaseText = 'KI analysiert Horizont...', subText = 'Bitte kurz warten') {
+        if (scanCanvasOverlay) {
+            if (active) {
+                if (scanCanvasOverlayText) scanCanvasOverlayText.innerText = phaseText;
+                if (scanCanvasOverlaySub) scanCanvasOverlaySub.innerText = subText;
+                scanCanvasOverlay.classList.remove('hidden');
+            } else {
+                scanCanvasOverlay.classList.add('hidden');
+            }
+        }
+        if (rescanReliefIcon) {
+            rescanReliefIcon.classList.toggle('animate-spin', active);
+        }
+        if (rescanReliefLabel) {
+            rescanReliefLabel.innerText = active ? 'Scannt...' : 'KI-Scan';
+        }
+        if (btnRescanRelief) {
+            btnRescanRelief.disabled = active;
+        }
+        if (btnRotateRelief) {
+            btnRotateRelief.disabled = active;
+        }
+        if (active) {
+            updateScanMethodBadge('loading', null, null, phaseText);
+        }
+    }
+
+    function updateScanMethodBadge(method, elapsedMs = null, errorMsg = null, customLabel = null) {
         if (!scanMethodBadge) return;
         scanMethodBadge.classList.remove('hidden');
         if (method === 'ai') {
@@ -770,7 +810,7 @@
             scanMethodBadge.title = 'Semantische Himmel-Segmentierung (lokales ONNX-Modell)';
         } else if (method === 'loading') {
             scanMethodBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded border bg-blue-950/70 text-blue-300 border-blue-700/70 animate-pulse';
-            scanMethodBadge.innerText = 'KI lädt / scannt...';
+            scanMethodBadge.innerText = customLabel || 'KI lädt / scannt...';
             scanMethodBadge.title = 'Lade ONNX Runtime & SegFormer-Modell';
         } else if (method === 'stored') {
             scanMethodBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded border bg-neutral-900 text-neutral-300 border-neutral-700';
@@ -838,12 +878,14 @@
                 executionProviders: ['wasm'],
                 graphOptimizationLevel: 'all'
             });
+            isSegformerSessionReady = true;
             return { ort, session };
         })();
 
         try {
             return await segformerSessionPromise;
         } catch (err) {
+            isSegformerSessionReady = false;
             segformerSessionPromise = null;
             throw err;
         }
@@ -976,11 +1018,23 @@
     // Semantischer KI-Horizont-Scan via lokalem SegFormer-b0-q8 ONNX Modell (Fallback: autoScanRelief)
     async function autoScanReliefAI(sourceEl, targetW, targetH, fallbackCtx = null) {
         isAiScanning = true;
-        updateScanMethodBadge('loading');
+        const wasModelReady = isSegformerSessionReady;
+        setAiScanningUI(
+            true,
+            wasModelReady ? 'KI analysiert Horizont...' : 'Lade SegFormer-KI (4,2 MB)...',
+            wasModelReady ? 'Berechne Skyline im Browser' : 'Erster Start dauert kurz'
+        );
+        // Browser vor synchroner WASM-Initialisierung/Inferenz sicher neu zeichnen lassen
+        await waitForPaint();
         const t0 = performance.now();
 
         try {
             const { ort, session } = await loadSegformerSession();
+
+            if (!wasModelReady) {
+                setAiScanningUI(true, 'KI analysiert Horizont...', 'Berechne Skyline im Browser');
+                await waitForPaint();
+            }
 
             const prepCanvas = document.createElement('canvas');
             prepCanvas.width = SEGFORMER_INPUT_SIZE;
@@ -1040,6 +1094,7 @@
             };
         } finally {
             isAiScanning = false;
+            setAiScanningUI(false);
         }
     }
 
@@ -1537,7 +1592,13 @@
         if (isAiScanning || isProcessingImage) return;
 
         const requestId = currentPreviewRequestId;
-        if (btnRescanRelief) btnRescanRelief.disabled = true;
+        if (uploadStatusBadge) {
+            uploadStatusBadge.classList.remove('hidden');
+            uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-blue-950/70 text-blue-300 border-blue-800/60 animate-pulse';
+            uploadStatusBadge.innerText = isSegformerSessionReady
+                ? 'KI analysiert Horizont...'
+                : 'Lade KI-Modell & scanne...';
+        }
 
         try {
             const MAX_WIDTH = 2500;
@@ -1566,6 +1627,19 @@
             updateScanMethodBadge(scanResult.method, scanResult.elapsedMs, scanResult.error);
             updateScanWarningUI(scanResult.warning);
 
+            if (uploadStatusBadge) {
+                if (hasPendingRotatedUpload) {
+                    uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-amber-950/70 text-amber-300 border-amber-700/70';
+                    uploadStatusBadge.innerText = '↻ Bild 90° gedreht – wird beim Speichern hochgeladen';
+                } else if (scanResult.method === 'ai') {
+                    uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-emerald-950/80 text-emerald-400 border-emerald-800';
+                    uploadStatusBadge.innerText = `✓ Horizont per KI gescannt (${Math.round(scanResult.elapsedMs)} ms)`;
+                } else {
+                    uploadStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded border bg-amber-950/70 text-amber-300 border-amber-700/70';
+                    uploadStatusBadge.innerText = '✓ Horizont klassisch gescannt (Fallback)';
+                }
+            }
+
             currentPanoramaCurveY = curveY;
             originalPanoramaCurveY = [...curveY];
             reliefHistory = [];
@@ -1581,7 +1655,7 @@
             }
 
             if (scanFeedbackInfo) {
-                scanFeedbackInfo.innerText = `${targetW}×${targetH}px | ${curveY.length} Punkte (${scanResult.method === 'ai' ? 'KI' : 'Klassisch'})`;
+                scanFeedbackInfo.innerText = `${targetW}×${targetH}px | ${curveY.length} Punkte (${scanResult.method === 'ai' ? `KI · ${Math.round(scanResult.elapsedMs)} ms` : 'Klassisch'})`;
             }
 
             showToast(scanResult.method === 'ai'
@@ -1589,7 +1663,7 @@
                 : 'Horizont per Fallback-Scanner neu berechnet.');
             checkPanoramaFormReadiness();
         } finally {
-            if (btnRescanRelief) btnRescanRelief.disabled = false;
+            setAiScanningUI(false);
         }
     }
 
